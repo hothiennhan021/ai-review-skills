@@ -3,14 +3,15 @@ name: gemini-claude-codex
 description: >-
   Run a fully autonomous, overnight-capable tri-model project pipeline mixing
   Gemini (Antigravity), Claude CLI (`claude -p`), and Codex CLI (`codex`).
-  Gemini refines the user prompt and executes strictly under Claude's orders;
-  Codex operates strictly read-only to summarize the codebase into compact
-  Markdown (saving Claude tokens) and review design/code (2 rounds per
-  milestone); Claude acts as the sole Chief Architect making all design and
-  fix decisions without editing files. Loops hands-off without asking the user
-  until all project requirements are complete. Use when the user asks for
-  `gemini-claude-codex`, tri-model project execution, or autonomous overnight
-  project building with Gemini + Claude + Codex.
+  Claude receives the user's raw command FIRST to generate the structured
+  prompt/plan Markdown (`.ai-workflow/PLAN_PROMPT.md`) and acts as sole Chief
+  Architect making all design and fix decisions without editing files; Codex
+  operates strictly read-only to summarize the codebase per Claude's scout
+  prompt (saving Claude tokens) and review design/code (2 rounds per
+  milestone); Gemini executes strictly under Claude's orders. Loops hands-off
+  without asking the user until all project requirements are complete. Use when
+  the user asks for `gemini-claude-codex`, tri-model project execution, or
+  autonomous overnight project building with Gemini + Claude + Codex.
 ---
 
 # Tri-Model Autonomous Project Pipeline (Gemini + Claude + Codex)
@@ -53,7 +54,7 @@ Default model stack (all at **`medium`** reasoning effort):
      **Claude** reviews compact diffs + `VERIFY_LOG.md` instead.
 
 3. **Gemini 4 Neon (Antigravity — YOU) — PROMPT REFINER, ORCHESTRATOR & STRICT WORKER**
-   - Refines the user's raw prompt into a clean `.ai-workflow/REQUIREMENTS.md`.
+   - Refines the user's raw prompt into a clean `.ai-workflow/PLAN_PROMPT.md`.
    - Orchestrates all phases and calls to Claude/Codex continuously **without
      asking the user**.
    - **STRICT WORKER RULE (No Overstepping)**:
@@ -82,17 +83,22 @@ Store all handoff Markdown files in `.ai-workflow/` inside the project root:
 
 ## End-to-End Autonomous Workflow
 
-### Phase 0: Prompt Refinement & Low-Cost Codebase Digest
+### Phase 0: Claude Receives Command First → Plan/Prompt `.md` → Low-Cost Codebase Digest
 
-1. **Refine the user's prompt (Gemini)**:
-   - Rewrite the user's raw request into `.ai-workflow/REQUIREMENTS.md`:
-     project goals, functional & non-functional requirements, constraints,
-     expected deliverables, and objective done/acceptance criteria.
-   - Preserve user intent faithfully; do not invent architectural decisions.
-2. **Generate compact project summary via Codex Read-Only (Save Claude tokens)**:
-   - If the workspace already has files/code/docs, run:
+1. **Claude receives the user's raw command FIRST (Mandatory)**:
+   - Pass the user's exact request directly to `claude -p` (do NOT let Gemini
+     rewrite or filter the user's prompt first) so Claude immediately produces
+     an **ultra-detailed, zero-ambiguity** `.ai-workflow/PLAN_PROMPT.md`:
      ```powershell
-     codex exec -s read-only -c 'model_reasoning_effort="medium"' -o .ai-workflow/PROJECT_SUMMARY.md "Read-only inspection of this workspace. Write a concise, high-density Markdown technical summary (under 250 lines) for an architect: directory tree, existing modules/interfaces/specs, build/test/simulation commands, dependencies, and current gaps relative to .ai-workflow/REQUIREMENTS.md. Do NOT edit any files."
+     claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect receiving the user's raw project request first. Do NOT scan the repo yet and do NOT edit files. Raw user request: <RAW_USER_PROMPT>. Output an EXTREMELY DETAILED, zero-ambiguity Markdown plan and worker prompt (.ai-workflow/PLAN_PROMPT.md) so the worker (Gemini) CANNOT drift from the user's intent. Include: (1) Exact Functional & Non-Functional Requirements + Explicit Non-Goals / DO-NOTs, (2) Detailed Architecture & Invariants (exact data/control flow, interfaces/ports/bit-widths/timing/APIs/schemas as applicable), (3) Exact Edge-Case & Error-Handling Rules (leave ZERO room for guessing), (4) Objective Verification & Acceptance Criteria, and (5) a laser-focused Scout Prompt telling Codex (read-only) specifically what to inspect in the workspace to produce a compact summary for you."
+     ```
+   - Save Claude's output to `.ai-workflow/PLAN_PROMPT.md` (this is the
+     authoritative requirements & anti-drift baseline for the entire run).
+2. **Generate compact project summary via Codex Read-Only per Claude's Scout Prompt (Save Claude tokens)**:
+   - If the workspace already has files/code/docs, run Codex read-only using
+     the scout instructions Claude wrote in `.ai-workflow/PLAN_PROMPT.md`:
+     ```powershell
+     codex exec -s read-only -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' -o .ai-workflow/PROJECT_SUMMARY.md "Read-only inspection of this workspace following the Scout Prompt inside .ai-workflow/PLAN_PROMPT.md. Write a concise, high-density Markdown technical summary (under 250 lines) for the Chief Architect: directory tree, existing modules/interfaces/specs, build/test/simulation commands, dependencies, and current gaps relative to .ai-workflow/PLAN_PROMPT.md. Do NOT edit any files."
      ```
    - If the workspace is brand new / empty, Gemini writes a 5-line
      `.ai-workflow/PROJECT_SUMMARY.md` noting an empty repo and available local
@@ -104,14 +110,14 @@ Store all handoff Markdown files in `.ai-workflow/` inside the project root:
 
 Loop until Codex approves the design (safety cap: 4 design rounds):
 
-1. **Claude designs (token-efficient)**:
+1. **Claude designs (token-efficient, ultra-detailed anti-drift spec)**:
    ```powershell
-   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect. Read ONLY .ai-workflow/REQUIREMENTS.md and .ai-workflow/PROJECT_SUMMARY.md (plus .ai-workflow/DESIGN_REVIEW.md if it exists). Do NOT scan the whole repo. Produce a complete, unambiguous Markdown design specification covering: architecture, exact module/file breakdown, interfaces/ports/APIs/contracts, edge cases, verification/test commands, and an ordered list of small, independently testable milestones (M1..Mk) with explicit worker instructions for Gemini. Output the full Markdown document."
+   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect. Read ONLY .ai-workflow/PLAN_PROMPT.md and .ai-workflow/PROJECT_SUMMARY.md (plus .ai-workflow/DESIGN_REVIEW.md if it exists). Do NOT scan the whole repo. Produce an EXTREMELY DETAILED, zero-ambiguity Markdown design specification so the worker (Gemini) cannot drift or improvise: exact file/module map, exact interfaces/signatures/ports/bit-widths/clock-reset/latency/FSM/schemas, exact data flow, explicit edge-case behavior, explicit DO-NOTs, exact verification/test commands, and an ordered list of small, independently testable milestones (M1..Mk) with step-by-step worker prompts for Gemini. Output the full Markdown document."
    ```
    - Save Claude's output to `.ai-workflow/DESIGN_SPEC.md`.
 2. **Codex reviews the design (read-only)**:
    ```powershell
-   codex exec -s read-only -c 'model_reasoning_effort="medium"' -o .ai-workflow/DESIGN_REVIEW.md "Read-only design review of .ai-workflow/DESIGN_SPEC.md against .ai-workflow/REQUIREMENTS.md and .ai-workflow/PROJECT_SUMMARY.md. Check for architectural flaws, missing edge cases, ambiguous interfaces/specs that could cause worker mistakes, or untestable milestones. Tag issues [P0]/[P1]/[P2]. If the design is solid and unambiguous enough to implement cleanly, output clearly: DESIGN_APPROVED."
+   codex exec -s read-only -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' -o .ai-workflow/DESIGN_REVIEW.md "Read-only design review of .ai-workflow/DESIGN_SPEC.md against .ai-workflow/PLAN_PROMPT.md and .ai-workflow/PROJECT_SUMMARY.md. Check for architectural flaws, missing edge cases, ambiguous interfaces/specs that could cause worker mistakes, or untestable milestones. Tag issues [P0]/[P1]/[P2]. If the design is solid and unambiguous enough to implement cleanly, output clearly: DESIGN_APPROVED."
    ```
 3. **Convergence check**:
    - If `.ai-workflow/DESIGN_REVIEW.md` contains `DESIGN_APPROVED` (or zero
@@ -140,7 +146,7 @@ Repeat for each milestone `Mi` in `M1..Mk`:
 #### Step 2.2: Codex Review Round 1 (Read-Only) → Claude Analyzes → Gemini Fixes
 1. **Codex Review Round 1**:
    ```powershell
-   codex review -c 'model_reasoning_effort="medium"' --uncommitted "Milestone Mi Review (Round 1). Strictly review all changes against .ai-workflow/DESIGN_SPEC.md and .ai-workflow/REQUIREMENTS.md. Report real bugs, logic/timing/edge-case/security flaws, spec deviations, and minor/nit issues tagged [P0]/[P1]/[P2] with file path and line. If completely clean, output: APPROVED_NO_ISSUES."
+   codex review -c 'model_reasoning_effort="medium"' --uncommitted "Milestone Mi Review (Round 1). Strictly review all changes against .ai-workflow/DESIGN_SPEC.md and .ai-workflow/PLAN_PROMPT.md. Report real bugs, logic/timing/edge-case/security flaws, spec deviations, and minor/nit issues tagged [P0]/[P1]/[P2] with file path and line. If completely clean, output: APPROVED_NO_ISSUES."
    ```
    - Save Codex's output to `.ai-workflow/CODEX_REVIEW_R1.md`.
    - If `APPROVED_NO_ISSUES` → skip Round 2, mark `Mi` complete in
@@ -187,10 +193,10 @@ always has an up-to-date compact map without reading raw files.)*
    concise results to `.ai-workflow/FINAL_VERIFY.md`.
 2. **Final project digest (Codex Read-Only)**:
    ```powershell
-   codex exec -s read-only -c 'model_reasoning_effort="medium"' -o .ai-workflow/FINAL_SUMMARY.md "Read-only final audit of the project against .ai-workflow/REQUIREMENTS.md and .ai-workflow/DESIGN_SPEC.md. Summarize completed deliverables, any missing requirements, or remaining bugs/risks in under 200 lines. Do NOT edit files."
+   codex exec -s read-only -c 'model_reasoning_effort="medium"' -o .ai-workflow/FINAL_SUMMARY.md "Read-only final audit of the project against .ai-workflow/PLAN_PROMPT.md and .ai-workflow/DESIGN_SPEC.md. Summarize completed deliverables, any missing requirements, or remaining bugs/risks in under 200 lines. Do NOT edit files."
    ```
 3. **Final Claude Sign-Off**:
-   - Claude reads ONLY `.ai-workflow/REQUIREMENTS.md`,
+   - Claude reads ONLY `.ai-workflow/PLAN_PROMPT.md`,
      `.ai-workflow/FINAL_SUMMARY.md`, and `.ai-workflow/FINAL_VERIFY.md`.
    - If Claude outputs `PROJECT_COMPLETE` → finish and deliver the final
      report.

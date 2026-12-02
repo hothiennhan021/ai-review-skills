@@ -3,13 +3,15 @@ name: claude-anti
 description: >-
   Run a fully autonomous, hands-off dual-model project & coding pipeline on
   Antigravity mixing Claude CLI (`claude -p`) as Chief Brain and Gemini
-  (Antigravity) as Reviewer, Debater, and Strict Worker. Claude drafts the
-  design, Gemini reviews and analyzes it, Claude refines and locks the spec,
-  Gemini implements strictly and writes a compact Markdown report, then enters
-  a continuous Claude Review -> Gemini Rebuttal -> Claude Final Decision ->
-  Gemini Fix loop until Claude approves with zero remaining issues. Use when
-  the user asks for `claude-anti`, Claude+Gemini debate/review loop, or
-  autonomous building without Codex.
+  (Antigravity) as Reviewer, Debater, and Strict Worker. Claude receives the
+  user's raw command FIRST to create the structured prompt & plan Markdown
+  (`.ai-workflow/PLAN_PROMPT.md`), then drafts the design, Gemini reviews and
+  analyzes it, Claude refines and locks the spec, Gemini implements strictly
+  and writes a compact Markdown report, then enters a continuous Claude Review
+  -> Gemini Rebuttal -> Claude Final Decision -> Gemini Fix loop until Claude
+  approves with zero remaining issues. Use when the user asks for
+  `claude-anti`, Claude+Gemini debate/review loop, or autonomous building
+  without Codex.
 ---
 
 # Claude ↔ Antigravity (`claude-anti`) Autonomous Debate & Build Pipeline
@@ -63,18 +65,22 @@ Store all handoff Markdown files in `.ai-workflow/` inside the project root:
 
 ## End-to-End Autonomous Workflow
 
-### Phase 0: Prompt Refinement & Compact Codebase Digest (Gemini)
+### Phase 0: Claude Receives Command First → Plan/Prompt `.md` → Compact Codebase Digest
 
-1. **Refine the user's prompt**:
-   - Rewrite the user's raw request into `.ai-workflow/REQUIREMENTS.md`: goals,
-     functional & non-functional requirements, constraints, expected deliverables,
-     and objective acceptance criteria.
-   - Preserve user intent faithfully; do not invent architectural decisions.
-2. **Summarize workspace for Claude (Save Claude tokens)**:
-   - If the workspace already has code/docs, Gemini inspects it and writes a
-     concise, high-density `.ai-workflow/PROJECT_SUMMARY.md` (under 250 lines):
+1. **Claude receives the user's raw command FIRST (Mandatory)**:
+   - Pass the user's exact request directly to `claude -p` (do NOT let Gemini
+     rewrite or pre-plan before Claude sees it) so Claude outputs an
+     **ultra-detailed, zero-ambiguity** `.ai-workflow/PLAN_PROMPT.md`:
+     ```powershell
+     claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect receiving the user's raw request first. Do NOT scan the repo yet and do NOT edit files. Raw user request: <RAW_USER_PROMPT>. Output an EXTREMELY DETAILED, zero-ambiguity Markdown plan and prompt (.ai-workflow/PLAN_PROMPT.md) so Gemini CANNOT drift from the user's intent. Include: (1) Exact Functional & Non-Functional Requirements + Explicit Non-Goals / DO-NOTs, (2) Detailed Architecture & Invariants (exact interfaces, data/control flow, ports/schemas/timing as applicable), (3) Explicit Edge-Case & Error-Handling Rules (zero room for guessing), (4) Objective Verification & Acceptance Criteria, and (5) a focused Inspection Prompt/Checklist telling Gemini specifically what to read and summarize from the workspace."
+     ```
+   - Save Claude's output to `.ai-workflow/PLAN_PROMPT.md`.
+2. **Gemini summarizes workspace per Claude's Inspection Prompt (Save Claude tokens)**:
+   - If the workspace already has code/docs, Gemini inspects ONLY what Claude
+     requested in `.ai-workflow/PLAN_PROMPT.md` and writes a concise,
+     high-density `.ai-workflow/PROJECT_SUMMARY.md` (under 250 lines):
      directory tree, key modules/interfaces, build/test/sim commands,
-     dependencies, and gaps vs `REQUIREMENTS.md`.
+     dependencies, and gaps vs `PLAN_PROMPT.md`.
    - If the workspace is brand new / empty, write a short 5–10 line
      `.ai-workflow/PROJECT_SUMMARY.md` noting the empty repo and available local
      toolchains.
@@ -85,13 +91,13 @@ Store all handoff Markdown files in `.ai-workflow/` inside the project root:
 
 1. **Claude Drafts Initial Architecture & Plan**:
    ```powershell
-   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect. Read ONLY .ai-workflow/REQUIREMENTS.md and .ai-workflow/PROJECT_SUMMARY.md. Do NOT scan the whole repo. Produce a complete Markdown design draft covering: architecture, exact module/file breakdown, interfaces/APIs/contracts, edge cases, verification commands, and an ordered list of small, independently testable milestones (M1..Mk) with explicit worker instructions for Gemini. Output the full Markdown document."
+   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect. Read ONLY .ai-workflow/PLAN_PROMPT.md and .ai-workflow/PROJECT_SUMMARY.md. Do NOT scan the whole repo. Produce a complete Markdown design draft covering: architecture, exact module/file breakdown, interfaces/APIs/contracts, edge cases, verification commands, and an ordered list of small, independently testable milestones (M1..Mk) with explicit worker instructions for Gemini. Output the full Markdown document."
    ```
    - Save Claude's output to `.ai-workflow/DESIGN_DRAFT.md`.
 
 2. **Gemini Reviews & Analyzes the Draft**:
    - Critically inspect `.ai-workflow/DESIGN_DRAFT.md` against
-     `.ai-workflow/REQUIREMENTS.md`, real workspace files, and local toolchains.
+     `.ai-workflow/PLAN_PROMPT.md`, real workspace files, and local toolchains.
    - Check for architectural gaps, missing edge cases, interface ambiguities,
      toolchain incompatibilities, performance/correctness risks, or overly large
      milestones.
@@ -101,7 +107,7 @@ Store all handoff Markdown files in `.ai-workflow/` inside the project root:
 
 3. **Claude Analyzes Gemini's Review & Locks Final Spec**:
    ```powershell
-   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect. Read ONLY .ai-workflow/REQUIREMENTS.md, .ai-workflow/DESIGN_DRAFT.md, and .ai-workflow/GEMINI_DESIGN_REVIEW.md. Critically evaluate each point in Gemini's review: accept valid points, reject invalid ones with brief rationale, and produce the FINAL locked Markdown specification (architecture, exact modules/interfaces, edge cases, verification commands, and ordered milestones M1..Mk with unambiguous instructions for Gemini). Output the full final Markdown document."
+   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect. Read ONLY .ai-workflow/PLAN_PROMPT.md, .ai-workflow/DESIGN_DRAFT.md, and .ai-workflow/GEMINI_DESIGN_REVIEW.md. Critically evaluate each point in Gemini's review: accept valid points, reject invalid ones with brief rationale, and produce the FINAL locked Markdown specification (architecture, exact modules/interfaces, edge cases, verification commands, and ordered milestones M1..Mk with unambiguous instructions for Gemini). Output the full final Markdown document."
    ```
    - Save Claude's locked output to `.ai-workflow/DESIGN_SPEC.md`.
    - Update `.ai-workflow/STATE.md` with the locked milestone list `M1..Mk`.
@@ -187,13 +193,13 @@ Loop continuously without pausing to ask the user:
 
 1. **Full Local Verification & Digest (Gemini)**:
    - Run the complete build, full test suite / simulation, and every acceptance
-     check in `.ai-workflow/REQUIREMENTS.md`.
+     check in `.ai-workflow/PLAN_PROMPT.md`.
    - Write a compact `.ai-workflow/FINAL_REPORT.md` (under 200 lines)
      summarizing all completed deliverables, requirement-by-requirement
      checklist, and full verification outputs.
 2. **Claude Final Sign-Off**:
    ```powershell
-   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect doing the final project sign-off. Read ONLY .ai-workflow/REQUIREMENTS.md, .ai-workflow/DESIGN_SPEC.md, and .ai-workflow/FINAL_REPORT.md. Verify every requirement and acceptance criterion is met. If complete and clean, output clearly: PROJECT_COMPLETE. Otherwise list remaining gaps tagged [P0]/[P1]/[P2]."
+   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect doing the final project sign-off. Read ONLY .ai-workflow/PLAN_PROMPT.md, .ai-workflow/DESIGN_SPEC.md, and .ai-workflow/FINAL_REPORT.md. Verify every requirement and acceptance criterion is met. If complete and clean, output clearly: PROJECT_COMPLETE. Otherwise list remaining gaps tagged [P0]/[P1]/[P2]."
    ```
    - If `PROJECT_COMPLETE` → finish and deliver the final report to the user.
    - Otherwise → run one **Gemini rebuttal → Claude final decision → Gemini fix

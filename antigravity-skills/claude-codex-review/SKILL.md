@@ -68,20 +68,25 @@ verification. Neither Claude nor Codex may edit files directly.
 
 ---
 
-### Phase 1: Initial Claude Review (Read-Only) → Fix → Verify
+### Phase 1: Claude Receives Command First → Review Plan `.md` → Fix → Verify
 
-1. Call `claude` non-interactively in read-only plan mode:
+1. Pass the user's review instruction/focus directly to `claude -p` FIRST in
+   read-only plan mode so Claude produces `.ai-workflow/REVIEW_PLAN.md` (with
+   both the fix plan for Antigravity AND the focused review prompt for Codex in
+   Phase 2):
    ```powershell
-   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "Perform a thorough, read-only code review of <SCOPE_DESC> in this repository (inspect git status/diff and surrounding code; do NOT edit any files). Check architecture, correctness, bugs, logic/timing/edge-case/security issues, and minor/nit issues. Tag every finding as [P0], [P1], or [P2] with file path, line, and concise fix guidance. If and ONLY if there are zero P0, P1, or P2 issues, output clearly: APPROVED_NO_ISSUES."
+   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the lead reviewer receiving the user's review request first. User request/focus: <RAW_USER_PROMPT>. Perform a thorough, read-only code review of <SCOPE_DESC> in this repository (inspect git status/diff and surrounding code; do NOT edit any files). Output an EXTREMELY DETAILED, zero-ambiguity Markdown plan (.ai-workflow/REVIEW_PLAN.md) so Gemini cannot drift when fixing: (1) Exact Review Scope, Invariants & DO-NOTs, (2) Findings tagged [P0]/[P1]/[P2] with exact file path, line range, root cause, and step-by-step fix instructions, (3) Exact local verification commands to confirm fixes, and (4) a focused Codex Review Prompt for Phase 2. If and ONLY if there are zero P0, P1, or P2 issues, state clearly: APPROVED_NO_ISSUES (still include the focused Phase 2 Codex prompt)."
    ```
-2. If Claude outputs `APPROVED_NO_ISSUES` → proceed directly to **Phase 2**.
+   - Save Claude's output to `.ai-workflow/REVIEW_PLAN.md` (add `.ai-workflow/`
+     to `.git/info/exclude` so it does not pollute `git diff`).
+2. If Claude outputs `APPROVED_NO_ISSUES` → proceed directly to **Phase 2**
+   using Claude's focused Codex Review Prompt from `.ai-workflow/REVIEW_PLAN.md`.
 3. Otherwise:
-   - Inspect the actual code for each finding, choose the cleanest root-cause
-     fixes for all valid `[P0]`/`[P1]`/`[P2]` issues, and note any demonstrably
-     false positives.
-   - Apply all accepted fixes in one batch.
+   - Inspect the actual code for each finding in `.ai-workflow/REVIEW_PLAN.md`,
+     apply all valid `[P0]`/`[P1]`/`[P2]` fixes in one batch per Claude's plan,
+     and note any demonstrably false positives.
    - Run local verification (build, simulation, tests, typecheck, lint) and
-     confirm everything passes.
+     confirm everything passes before entering Phase 2.
 
 ---
 
