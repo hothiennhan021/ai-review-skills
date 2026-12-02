@@ -1,18 +1,18 @@
-# AI Review & Tri-Model Orchestration Skills
+# AI Review & Multi-Model Orchestration Skills
 
-Bộ sưu tập các custom **Agent Skills** dùng chung cho **Google Antigravity** và **Claude Code** để phối hợp đa mô hình (**Gemini + Claude + Codex/GPT**) theo cơ chế đọc-only reviewer, phân quyền rõ ràng, chống spam review và có thể treo tự động qua đêm.
+A collection of custom **Agent Skills** for **Google Antigravity** and **Claude Code** that orchestrate multiple models (**Gemini + Claude + Codex/GPT**) with strict read-only reviewers, clear role boundaries, anti-spam guardrails, and unattended overnight execution support.
 
-## Danh sách Skills
+## Available Skills
 
-| Skill | Chạy trên | Cơ chế chính | Phù hợp khi |
+| Skill | Runs On | Core Workflow | Best Used For |
 |---|---|---|---|
-| [`codex-review`](./antigravity-skills/codex-review/SKILL.md) | **Antigravity** | Gọi `codex review` (mức `medium`, read-only) lặp tự động không hỏi người dùng, sửa sạch cả `[P0]`/`[P1]`/`[P2]` đến khi Codex duyệt `APPROVED_NO_ISSUES`. | Review & đánh bóng code nhanh gọn với 1 reviewer Codex. |
-| [`claude-codex-review`](./antigravity-skills/claude-codex-review/SKILL.md) | **Antigravity** | Quy trình 3 pha: **Claude** review lần đầu → **Codex** review-fix lặp tới `APPROVED_NO_ISSUES` → **Claude** review chốt lần cuối. | Review kỹ 2 tầng trước khi chốt PR / nộp bài / release. |
-| [`gemini-claude-codex`](./antigravity-skills/gemini-claude-codex/SKILL.md) | **Antigravity** | **Claude** làm bộ não duy nhất (thiết kế + chốt cách sửa, không đụng file); **Codex** chỉ đọc (tóm tắt repo ra `.md` tiết kiệm token Claude + review 2 vòng/milestone); **Gemini** nhận prompt và thi công đúng lệnh Claude xuyên suốt không hỏi giữa chừng. | Treo máy làm trọn vẹn đồ án / dự án dài qua đêm (kết hợp `/goal`). |
-| [`claude-anti`](./antigravity-skills/claude-anti/SKILL.md) | **Antigravity** | Pipeline 2 model (**Claude + Gemini**, không dùng Codex): **Claude** làm não lên thiết kế → **Gemini** review & phân tích → **Claude** phân tích lại và chốt spec → **Gemini** thi công và xuất `.md` gọn → lặp liên tục **Claude review → Gemini phản biện → Claude chốt → Gemini sửa** tới khi xong. | Dự án / tính năng muốn chạy tự động 2 chiều Claude ↔ Gemini có phản biện, không cần Codex. |
-| [`agy-review`](./claude-code-skills/agy-review/SKILL.md) | **Claude Code** | Gọi Antigravity CLI (`agy -p --mode plan`) làm reviewer read-only cho Claude Code với chốt chặn chống spam. | Đang code chính bằng Claude Code nhưng muốn Antigravity phản biện độc lập. |
+| [`codex-review`](./antigravity-skills/codex-review/SKILL.md) | **Antigravity** | Runs `codex review` (`medium` effort, read-only) in a hands-off autonomous loop, fixing all valid `[P0]`/`[P1]`/`[P2]` issues until Codex returns `APPROVED_NO_ISSUES`. | Fast, thorough code review & polish with a single Codex reviewer. |
+| [`claude-codex-review`](./antigravity-skills/claude-codex-review/SKILL.md) | **Antigravity** | 3-phase hands-off pipeline: **Claude** initial read-only review → **Codex** strict review-fix loop until `APPROVED_NO_ISSUES` → **Claude** final sign-off review. | Two-tier deep review before merging PRs, submitting assignments, or releasing. |
+| [`gemini-claude-codex`](./antigravity-skills/gemini-claude-codex/SKILL.md) | **Antigravity** | Tri-model overnight pipeline: **Claude** acts as sole Chief Architect (designs + issues fix plans, read-only); **Codex** acts as read-only scout & reviewer (summarizes repo to compact `.md` to save Claude tokens + runs 2 review rounds/milestone); **Gemini** refines the prompt and executes strictly under Claude's orders without pausing. | Full end-to-end unattended/overnight project builds (pair with `/goal`). |
+| [`claude-anti`](./antigravity-skills/claude-anti/SKILL.md) | **Antigravity** | Dual-model pipeline (**Claude + Gemini**, no Codex): **Claude** drafts architecture → **Gemini** reviews & analyzes → **Claude** refines and locks spec → **Gemini** implements and writes a compact `.md` report → continuous **Claude review → Gemini rebuttal → Claude final decision → Gemini fix** loop until approved. | Autonomous Claude ↔ Gemini build & debate loop without needing Codex. |
+| [`agy-review`](./claude-code-skills/agy-review/SKILL.md) | **Claude Code** | Invokes Antigravity CLI (`agy -p --mode plan`) as a read-only external reviewer for Claude Code with anti-spam and convergence guardrails. | Coding primarily in Claude Code while getting independent review from Antigravity. |
 
-## Cấu trúc thư mục
+## Directory Structure
 
 ```text
 ai-review-skills/
@@ -26,30 +26,30 @@ ai-review-skills/
     └── agy-review/SKILL.md
 ```
 
-## Cài đặt nhanh (Windows PowerShell)
+## Quick Install (Windows PowerShell)
 
-Copy vào thư mục global skills của Antigravity và Claude Code:
+Copy the skills into the global skill directories for Antigravity and Claude Code:
 
 ```powershell
-# Cài các skill cho Antigravity
+# Install skills for Antigravity
 Copy-Item -Recurse -Force ".\antigravity-skills\*" "$env:USERPROFILE\.gemini\config\skills\"
 
-# Cài skill cho Claude Code
+# Install skill for Claude Code
 Copy-Item -Recurse -Force ".\claude-code-skills\*" "$env:USERPROFILE\.claude\skills\"
 ```
 
-## Yêu cầu công cụ CLI
+## CLI Prerequisites
 
 - **Antigravity CLI (`agy`)**: `irm https://antigravity.google/cli/install.ps1 | iex`
-- **Codex CLI (`codex`)**: đã cài và đăng nhập sẵn (`codex review --help`)
-- **Claude Code CLI (`claude`)**: đã cài và đăng nhập sẵn (`claude --help`)
+- **Codex CLI (`codex`)**: installed and authenticated (`codex review --help`)
+- **Claude Code CLI (`claude`)**: installed and authenticated (`claude --help`)
 
-## Cách gọi nhanh
+## Quick Usage
 
-- Trong **Antigravity**:
-  - *"Chạy `codex-review` cho thay đổi hiện tại."*
-  - *"Chạy `claude-codex-review` so với nhánh `main`."*
-  - *`/goal chạy skill gemini-claude-codex để làm đồ án: <mô tả yêu cầu>`*
-  - *`/goal chạy skill claude-anti để làm: <mô tả yêu cầu>`*
-- Trong **Claude Code**:
-  - `/agy-review` hoặc *"chạy `agy-review` rồi tự fix giúp mình"*
+- In **Antigravity**:
+  - *"Run `codex-review` on the current uncommitted changes."*
+  - *"Run `claude-codex-review` against the `main` branch."*
+  - *`/goal run gemini-claude-codex to build: <project description>`*
+  - *`/goal run claude-anti to build: <project description>`*
+- In **Claude Code**:
+  - `/agy-review` or *"run `agy-review` and auto-fix the findings"*
