@@ -13,10 +13,10 @@ Tài liệu này tóm tắt toàn bộ bối cảnh, triết lý phân vai giữ
   - Độ chính xác thiết kế cao nhất nhưng tốn chi phí nhất → **chỉ dùng cho phần "dùng não"**: lên kiến trúc/spec, chia milestone, và phân tích các báo cáo review từ Codex để chốt cách sửa.
   - Luôn chạy **read-only** (`--permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit"`), không trực tiếp sửa file.
   - **Tiết kiệm tối đa token Claude:** không để Claude tự quét cả repo; dùng Codex `read-only` tóm tắt repo thành `.md` gọn rồi mới đưa Claude đọc.
-- **Codex / GPT (`codex`) — Thanh tra & Trinh sát (Read-Only Scout & Reviewer):**
-  - Rất mạnh ở soi lỗi logic, corner-case, protocol/timing và review kỹ.
-  - Chạy mặc định ở mức **`model_reasoning_effort="medium"`** (đã chốt dùng `medium` thay vì `high` để cân bằng tốc độ/chi phí).
-  - Tuyệt đối **chỉ đọc**, không chỉnh sửa file dự án (`codex review` và `codex exec -s read-only`).
+- **Codex / GPT (`gpt-6.2-sol`) — Thanh tra & Trinh sát (Stage 1) / Công nhân dự phòng chạy đêm (Stage 2):**
+  - Chạy mặc định ở **`gpt-6.2-sol`** mức **`model_reasoning_effort="medium"`**.
+  - Ở Stage 1: tuyệt đối **chỉ đọc** (`codex review` và `codex exec -s read-only`).
+  - Ở Stage 2 (chỉ kích hoạt qua `scripts/overnight-runner.ps1` khi Gemini chạm ngưỡng ~70% để chừa ~20% buffer): `gpt-6.2-sol` tiếp quản làm worker theo `.ai-workflow/STATE.md` + `DESIGN_SPEC.md`, và **Claude** review thay (không để GPT tự review bài của mình) cho tới khi chạm ngưỡng ~70% GPT thì dừng sạch.
 - **Gemini / Neon (Antigravity) — Công nhân thi công & Điều phối (Orchestrator & Strict Worker):**
   - Chi phí rẻ nhất, ngữ cảnh rộng, chạy nhanh → gánh phần lớn việc "tay chân": chuẩn hóa prompt, viết code theo đúng `SPEC.md`/`FIX_PLAN`, nối dây, viết & chạy testbench/build/sim, sửa lỗi theo đúng chỉ đạo của Claude, điều phối vòng lặp treo qua đêm.
   - **Không vượt quyền:** không tự ý thay đổi kiến trúc/spec hoặc tự quyết hướng sửa thiết kế khi Codex báo lỗi.

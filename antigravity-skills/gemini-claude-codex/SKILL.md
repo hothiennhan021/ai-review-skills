@@ -21,9 +21,14 @@ long unattended / overnight runs (best combined with `/goal`).
 
 ## Strict Role Boundaries (Non-Negotiable)
 
+Default model stack (all at **`medium`** reasoning effort):
+- **Gemini**: Gemini 4 Neon (`medium`)
+- **Claude**: Opus 5.5 (`medium`)
+- **Codex / GPT**: `gpt-6.2-sol` (`-c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"'`)
+
 1. **Claude (`claude -p`) — SOLE CHIEF BRAIN (Architect & Decision Maker)**
    - Owns **every** architectural decision, design specification, milestone
-     plan, work order, and analysis/resolution of Codex review findings.
+     plan, work order, and analysis/resolution of review findings.
    - **Strictly read-only**: Always invoke with
      `-p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit"`.
      Claude NEVER edits files directly.
@@ -33,16 +38,21 @@ long unattended / overnight runs (best combined with `/goal`).
      `read-only` or Gemini) so Claude only reads concise `.md` digests (and at
      most specific cited lines).
 
-2. **Codex / GPT (`codex`) — STRICTLY READ-ONLY SCOUT & REVIEWER**
-   - **NEVER modifies project files.** Only ever run:
-     - `codex exec -s read-only -c 'model_reasoning_effort="medium"' -o <out.md> "<prompt>"`
+2. **Codex / GPT (`gpt-6.2-sol`) — READ-ONLY SCOUT & REVIEWER (Stage 1) / FALLBACK WORKER (Stage 2)**
+   - **Stage 1 (Normal mode — Gemini active)**: **NEVER modifies project files.**
+     Only ever run:
+     - `codex exec -s read-only -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' -o <out.md> "<prompt>"`
        to read the codebase and generate compact `.md` summaries for Claude, or
        to review design specs.
-     - `codex review -c 'model_reasoning_effort="medium"' <SCOPE_FLAGS> "<prompt>"`
+     - `codex review -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' <SCOPE_FLAGS> "<prompt>"`
        to review code changes.
-   - Never run `codex exec` with `workspace-write` or `danger-full-access`.
+   - **Stage 2 (Overnight Fallback ONLY — after Gemini hits its ~70% budget cap or quota error)**:
+     `gpt-6.2-sol` may take over as **Strict Worker** (`codex exec -s workspace-write -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"'`)
+     strictly following Claude's `.ai-workflow/DESIGN_SPEC.md`, `STATE.md`, and
+     `FIX_PLAN_*.md`. In Stage 2, `gpt-6.2-sol` NEVER reviews its own code —
+     **Claude** reviews compact diffs + `VERIFY_LOG.md` instead.
 
-3. **Gemini (Antigravity — YOU) — PROMPT REFINER, ORCHESTRATOR & STRICT WORKER**
+3. **Gemini 4 Neon (Antigravity — YOU) — PROMPT REFINER, ORCHESTRATOR & STRICT WORKER**
    - Refines the user's raw prompt into a clean `.ai-workflow/REQUIREMENTS.md`.
    - Orchestrates all phases and calls to Claude/Codex continuously **without
      asking the user**.
@@ -191,17 +201,35 @@ always has an up-to-date compact map without reading raw files.)*
 
 ---
 
+## Overnight Budget & Two-Stage Fallback (Preserve ~20% Buffer)
+
+Because neither Antigravity nor Codex exposes exact live `%` remaining quota
+via CLI, preserve a ~20% buffer on both sides by running through the bundled
+PowerShell runner [overnight-runner.ps1](./scripts/overnight-runner.ps1) with
+conservative ~70% budget caps (weighted tokens / max turns):
+
+- **Weighted token estimate**:
+  `Score = input_uncached + 0.1 * input_cached + 4 * (output + thinking)`
+- **Stage 1 (Gemini 4 Neon `medium`)**: Runs milestones until `PROJECT_COMPLETE`,
+  OR Gemini reaches its configured ~70% cap (or hits a quota error) → saves
+  `.ai-workflow/STATE.md` and automatically switches to Stage 2.
+- **Stage 2 (`gpt-6.2-sol` `medium` fallback)**: Resumes from
+  `.ai-workflow/STATE.md` strictly under Claude's spec/fix-plans (with Claude
+  reviewing compact diffs + `VERIFY_LOG.md`, never GPT self-reviewing) until
+  `PROJECT_COMPLETE`, OR `gpt-6.2-sol` reaches its configured ~70% cap (or hits
+  a quota error) → saves final `.ai-workflow/STATE.md` and **STOPS CLEANLY**.
+
 ## Overnight & Quota-Safety Rules
 
 - **Never pause to ask the user** during Phases 0–3. Keep driving autonomously
-  until `PROJECT_COMPLETE`.
-- **Graceful checkpoint on quota/rate-limit/CLI failure**: If `claude` or
-  `codex` fails due to exhausted tokens/credits, rate limit, or auth error,
-  do **NOT** retry in an infinite tight loop. Immediately save the exact
-  resume state (phase, milestone, completed/pending steps, last review/fix
-  file) to `.ai-workflow/STATE.md`, report the exact error and progress so far,
-  and stop cleanly.
+  until `PROJECT_COMPLETE` or a configured budget/quota stop triggers.
+- **Graceful checkpoint on budget/quota/rate-limit/CLI failure**: If `claude`,
+  `agy`, or `codex` hits its configured budget cap, exhausted credits, rate
+  limit, or auth error, do **NOT** retry in an infinite tight loop. Immediately
+  save the exact resume state (phase, milestone, completed/pending steps, last
+  review/fix file) to `.ai-workflow/STATE.md`, report the exact reason and
+  progress so far, and stop (or hand off to Stage 2 if Gemini cap triggered).
 - **Final Report**: Summarize (1) overall completion status, (2) milestones
-  completed, (3) key architectural & review decisions made by Claude/Codex,
-  (4) final build/test/simulation results, and (5) any remaining items if
-  stopped early by quota.
+  completed and which stage/model executed them, (3) key architectural & review
+  decisions made by Claude/Codex, (4) final build/test/simulation results, and
+  (5) any remaining items if stopped early by budget/quota.
