@@ -11,9 +11,9 @@ A collection of custom **Agent Skills** for **Google Antigravity** and **Claude 
 | Skill | Runs On | Core Workflow | Best Used For |
 |---|---|---|---|
 | [`codex-review`](./antigravity-skills/codex-review/SKILL.md) | **Antigravity** | Runs `codex review` (`medium` effort, read-only) in a hands-off autonomous loop, fixing all valid `[P0]`/`[P1]`/`[P2]` issues until Codex returns `APPROVED_NO_ISSUES`. | Fast, thorough code review & polish with a single Codex reviewer. |
-| [`claude-codex-review`](./antigravity-skills/claude-codex-review/SKILL.md) | **Antigravity** | 3-phase hands-off pipeline: **Claude** initial read-only review → **Codex** strict review-fix loop until `APPROVED_NO_ISSUES` → **Claude** final sign-off review. | Two-tier deep review before merging PRs, submitting assignments, or releasing. |
-| [`gemini-claude-codex`](./antigravity-skills/gemini-claude-codex/SKILL.md) | **Antigravity** | Tri-model overnight pipeline: **Claude** acts as sole Chief Architect (designs + issues fix plans, read-only); **Codex** acts as read-only scout & reviewer (summarizes repo to compact `.md` to save Claude tokens + runs 2 review rounds/milestone); **Gemini** refines the prompt and executes strictly under Claude's orders without pausing. | Full end-to-end unattended/overnight project builds (pair with `/goal`). |
-| [`claude-anti`](./antigravity-skills/claude-anti/SKILL.md) | **Antigravity** | Dual-model pipeline (**Claude + Gemini**, no Codex): **Claude** drafts architecture → **Gemini** reviews & analyzes → **Claude** refines and locks spec → **Gemini** implements and writes a compact `.md` report → continuous **Claude review → Gemini rebuttal → Claude final decision → Gemini fix** loop until approved. | Autonomous Claude ↔ Gemini build & debate loop without needing Codex. |
+| [`claude-codex-review`](./antigravity-skills/claude-codex-review/SKILL.md) | **Antigravity** | 3-phase Claude-first pipeline: **Claude** receives the raw command first to write an ultra-detailed `REVIEW_PLAN.md` (with `DO-NOTs`, step-by-step fix plan & Codex prompt) → **Codex** strict review-fix loop until `APPROVED_NO_ISSUES` → **Claude** final sign-off review. | Two-tier deep review before merging PRs, submitting assignments, or releasing. |
+| [`gemini-claude-codex`](./antigravity-skills/gemini-claude-codex/SKILL.md) | **Antigravity** | Tri-model overnight pipeline (`medium` stack: **Gemini 4 Neon** + **Claude Opus 5.5** + **`gpt-6.2-sol`**): **Claude** receives the raw command FIRST to create an ultra-detailed anti-drift `PLAN_PROMPT.md` & `DESIGN_SPEC.md` (read-only); **Codex** scouts the repo to compact `.md` (saving Claude tokens) + reviews 2 rounds/milestone; **Gemini** executes strictly under Claude's orders. Includes [`overnight-runner.ps1`](./antigravity-skills/gemini-claude-codex/scripts/overnight-runner.ps1) for 2-stage ~70% Gemini → ~70% `gpt-6.2-sol` fallback (preserving ~20% buffer). | Full end-to-end unattended/overnight project builds (pair with `/goal`). |
+| [`claude-anti`](./antigravity-skills/claude-anti/SKILL.md) | **Antigravity** | Dual-model Claude-first pipeline (**Claude + Gemini**, no Codex): **Claude** receives the raw command FIRST to write an ultra-detailed anti-drift `PLAN_PROMPT.md` & design draft → **Gemini** summarizes & critiques → **Claude** locks `DESIGN_SPEC.md` → **Gemini** implements & reports `.md` → continuous **Claude review → Gemini rebuttal → Claude final decision → Gemini fix** loop until approved. | Autonomous Claude ↔ Gemini build & debate loop without needing Codex. |
 | [`agy-review`](./claude-code-skills/agy-review/SKILL.md) | **Claude Code** | Invokes Antigravity CLI (`agy -p --mode plan`) as a read-only external reviewer for Claude Code with anti-spam and convergence guardrails. | Coding primarily in Claude Code while getting independent review from Antigravity. |
 
 ## Directory Structure
@@ -21,12 +21,15 @@ A collection of custom **Agent Skills** for **Google Antigravity** and **Claude 
 ```text
 ai-review-skills/
 ├── README.md
+├── CHAT_CONTEXT.md
 ├── assets/
 │   └── workflows.svg
 ├── antigravity-skills/
 │   ├── codex-review/SKILL.md
 │   ├── claude-codex-review/SKILL.md
-│   ├── gemini-claude-codex/SKILL.md
+│   ├── gemini-claude-codex/
+│   │   ├── SKILL.md
+│   │   └── scripts/overnight-runner.ps1
 │   └── claude-anti/SKILL.md
 └── claude-code-skills/
     └── agy-review/SKILL.md

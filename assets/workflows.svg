@@ -55,15 +55,15 @@
   <text x="28" y="62" class="subtitle">Read-only external reviewers, strict role boundaries, and compact Markdown handoffs</text>
 
   <!-- Legend -->
-  <g transform="translate(558, 32)">
+  <g transform="translate(520, 32)">
     <use href="#icon-claude" x="0" y="0"/>
-    <text x="28" y="15" class="legend-txt">Claude (Brain)</text>
+    <text x="28" y="15" class="legend-txt">Claude Opus 5.5</text>
 
-    <use href="#icon-gemini" x="128" y="0"/>
-    <text x="156" y="15" class="legend-txt">Gemini / Anti</text>
+    <use href="#icon-gemini" x="148" y="0"/>
+    <text x="176" y="15" class="legend-txt">Gemini 4 Neon</text>
 
-    <use href="#icon-codex" x="258" y="0"/>
-    <text x="286" y="15" class="legend-txt">Codex (Read-Only)</text>
+    <use href="#icon-codex" x="286" y="0"/>
+    <text x="314" y="15" class="legend-txt">gpt-6.2-sol (RO)</text>
   </g>
 
   <!-- ===================================================================== -->
@@ -73,28 +73,28 @@
   <text x="42" y="109" class="sec-title">claude-anti</text>
   <rect x="130" y="94" width="76" height="20" rx="10" class="badge"/>
   <text x="168" y="108" text-anchor="middle" class="badge-txt">Antigravity</text>
-  <text x="218" y="109" class="sec-sub">Dual-Model Design, Rebuttal &amp; Build Loop (No Codex)</text>
+  <text x="218" y="109" class="sec-sub">Claude-First Anti-Drift Plan, Debate &amp; Build Loop (No Codex)</text>
 
-  <!-- Row A: Phase 1 -->
+  <!-- Row A: Phase 0-1 -->
   <g transform="translate(42, 124)">
     <rect x="0" y="0" width="280" height="58" rx="8" class="step"/>
     <use href="#icon-claude" x="10" y="10"/>
-    <text x="38" y="25" class="step-title">1. Draft Design</text>
-    <text x="38" y="44" class="step-desc">Read-only Brain -&gt; DESIGN_DRAFT.md</text>
+    <text x="38" y="25" class="step-title">1. Plan &amp; Prompt First</text>
+    <text x="38" y="44" class="step-desc">Raw cmd -&gt; PLAN_PROMPT.md + Draft</text>
 
     <line x1="280" y1="29" x2="305" y2="29" class="conn"/>
 
     <rect x="308" y="0" width="280" height="58" rx="8" class="step"/>
     <use href="#icon-gemini" x="318" y="10"/>
-    <text x="346" y="25" class="step-title">2. Review &amp; Analyze</text>
-    <text x="346" y="44" class="step-desc">Checks repo &amp; toolchain -&gt; critique .md</text>
+    <text x="346" y="25" class="step-title">2. Digest &amp; Critique</text>
+    <text x="346" y="44" class="step-desc">Repo summary + design review .md</text>
 
     <line x1="588" y1="29" x2="613" y2="29" class="conn"/>
 
     <rect x="616" y="0" width="280" height="58" rx="8" class="step"/>
     <use href="#icon-claude" x="626" y="10"/>
-    <text x="654" y="25" class="step-title">3. Refine &amp; Lock Spec</text>
-    <text x="654" y="44" class="step-desc">Final DESIGN_SPEC.md + Milestones</text>
+    <text x="654" y="25" class="step-title">3. Lock Anti-Drift Spec</text>
+    <text x="654" y="44" class="step-desc">Zero-ambiguity DESIGN_SPEC + M1..Mk</text>
   </g>
 
   <!-- Row B: Phase 2 -->
@@ -141,30 +141,30 @@
   <!-- Row A: Phase 0-1 -->
   <g transform="translate(42, 344)">
     <rect x="0" y="0" width="204" height="58" rx="8" class="step"/>
-    <use href="#icon-gemini" x="10" y="10"/>
-    <text x="38" y="25" class="step-title">1. Refine Prompt</text>
-    <text x="38" y="44" class="step-desc">Writes REQUIREMENTS.md</text>
+    <use href="#icon-claude" x="10" y="10"/>
+    <text x="38" y="25" class="step-title">1. Plan &amp; Prompt</text>
+    <text x="38" y="44" class="step-desc">Raw cmd -&gt; PLAN_PROMPT.md</text>
 
     <line x1="204" y1="29" x2="228" y2="29" class="conn"/>
 
     <rect x="230" y="0" width="204" height="58" rx="8" class="step"/>
     <use href="#icon-codex" x="240" y="10"/>
-    <text x="268" y="25" class="step-title">2. Repo Digest</text>
-    <text x="268" y="44" class="step-desc">PROJECT_SUMMARY.md</text>
+    <text x="268" y="25" class="step-title">2. Scout Digest</text>
+    <text x="268" y="44" class="step-desc">Follows scout -&gt; SUMMARY.md</text>
 
     <line x1="434" y1="29" x2="458" y2="29" class="conn"/>
 
     <rect x="460" y="0" width="204" height="58" rx="8" class="step"/>
     <use href="#icon-claude" x="470" y="10"/>
-    <text x="498" y="25" class="step-title">3. Design Spec</text>
-    <text x="498" y="44" class="step-desc">Reads .md only -&gt; M1..Mk</text>
+    <text x="498" y="25" class="step-title">3. Anti-Drift Spec</text>
+    <text x="498" y="44" class="step-desc">Zero-ambiguity M1..Mk + rules</text>
 
     <line x1="664" y1="29" x2="688" y2="29" class="conn"/>
 
     <rect x="690" y="0" width="206" height="58" rx="8" class="step"/>
     <use href="#icon-codex" x="700" y="10"/>
     <text x="728" y="25" class="step-title">4. Design Review</text>
-    <text x="728" y="44" class="step-desc">Loops to DESIGN_APPROVED</text>
+    <text x="728" y="44" class="step-desc">gpt-6.2-sol -&gt; DESIGN_APPROVED</text>
   </g>
 
   <!-- Row B: Phase 2-3 -->
@@ -179,7 +179,7 @@
     <rect x="230" y="0" width="204" height="58" rx="8" class="step"/>
     <use href="#icon-codex" x="240" y="10"/>
     <text x="268" y="25" class="step-title">6. Code Review</text>
-    <text x="268" y="44" class="step-desc">codex review (medium) R1 &amp; R2</text>
+    <text x="268" y="44" class="step-desc">gpt-6.2-sol (medium) R1 &amp; R2</text>
 
     <line x1="434" y1="29" x2="458" y2="29" class="conn"/>
 
@@ -197,7 +197,7 @@
   </g>
 
   <rect x="42" y="483" width="896" height="19" rx="5" fill="#1E1B4B" stroke="#3730A3" stroke-width="0.8"/>
-  <text x="490" y="496" text-anchor="middle" class="loop-txt">Repeats across Milestones M1..Mk -&gt; Final Codex audit + Claude PROJECT_COMPLETE sign-off</text>
+  <text x="490" y="496" text-anchor="middle" class="loop-txt">Loops M1..Mk -&gt; Claude sign-off | Overnight runner: Gemini ~70% -&gt; gpt-6.2-sol ~70% -&gt; Clean Stop</text>
 
   <!-- ===================================================================== -->
   <!-- 3. claude-codex-review                                                -->
@@ -206,27 +206,27 @@
   <text x="42" y="548" class="sec-title">claude-codex-review</text>
   <rect x="196" y="533" width="76" height="20" rx="10" class="badge"/>
   <text x="234" y="547" text-anchor="middle" class="badge-txt">Antigravity</text>
-  <text x="284" y="548" class="sec-sub">3-Phase Hands-Off Dual-Reviewer Pipeline</text>
+  <text x="284" y="548" class="sec-sub">3-Phase Claude-First Dual-Reviewer Pipeline</text>
 
   <g transform="translate(42, 560)">
     <rect x="0" y="0" width="204" height="56" rx="8" class="step"/>
     <use href="#icon-claude" x="10" y="10"/>
-    <text x="38" y="25" class="step-title">Phase 1: Review</text>
-    <text x="38" y="43" class="step-desc">Read-only initial audit</text>
+    <text x="38" y="25" class="step-title">Phase 1: Plan</text>
+    <text x="38" y="43" class="step-desc">Raw cmd -&gt; REVIEW_PLAN.md</text>
 
     <line x1="204" y1="28" x2="228" y2="28" class="conn"/>
 
     <rect x="230" y="0" width="204" height="56" rx="8" class="step"/>
     <use href="#icon-gemini" x="240" y="10"/>
     <text x="268" y="25" class="step-title">Fix &amp; Verify</text>
-    <text x="268" y="43" class="step-desc">Batch fixes + local checks</text>
+    <text x="268" y="43" class="step-desc">Strict batch fixes + checks</text>
 
     <line x1="434" y1="28" x2="458" y2="28" class="conn"/>
 
     <rect x="460" y="0" width="204" height="56" rx="8" class="step"/>
     <use href="#icon-codex" x="470" y="10"/>
     <text x="498" y="25" class="step-title">Phase 2: Loop</text>
-    <text x="498" y="43" class="step-desc">Fixes P0/P1/P2 -&gt; APPROVED</text>
+    <text x="498" y="43" class="step-desc">Claude prompt -&gt; APPROVED</text>
 
     <line x1="664" y1="28" x2="688" y2="28" class="conn"/>
 
