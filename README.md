@@ -2,6 +2,10 @@
 
 A collection of custom **Agent Skills** for **Google Antigravity** and **Claude Code** that orchestrate multiple models (**Gemini + Claude + Codex/GPT**) with strict read-only reviewers, clear role boundaries, anti-spam guardrails, and unattended overnight execution support.
 
+## Workflow Overview
+
+![AI Review & Multi-Model Orchestration Workflows](./assets/workflows.svg)
+
 ## Available Skills
 
 | Skill | Runs On | Core Workflow | Best Used For |
@@ -17,6 +21,8 @@ A collection of custom **Agent Skills** for **Google Antigravity** and **Claude 
 ```text
 ai-review-skills/
 ├── README.md
+├── assets/
+│   └── workflows.svg
 ├── antigravity-skills/
 │   ├── codex-review/SKILL.md
 │   ├── claude-codex-review/SKILL.md
