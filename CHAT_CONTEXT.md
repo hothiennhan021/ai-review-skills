@@ -30,9 +30,12 @@ Tài liệu này tóm tắt toàn bộ bối cảnh, triết lý phân vai giữ
 | `gemini-claude-codex` | `antigravity-skills/gemini-claude-codex/SKILL.md` | `%USERPROFILE%\.gemini\config\skills\gemini-claude-codex\SKILL.md` | Pipeline treo qua đêm (mặc định `medium`: Neon / Opus 5.5 / `gpt-6.2-sol`, dùng kèm `/goal`). **Claude nhận lệnh gốc đầu tiên** tạo `PLAN_PROMPT.md` & `DESIGN_SPEC.md` siêu chi tiết chống lệch ý; Codex `read-only` quét repo theo scout prompt xuất `PROJECT_SUMMARY.md` + review 2 vòng/milestone; đi kèm `scripts/overnight-runner.ps1` (Gemini ~70% → `gpt-6.2-sol` ~70% → dừng sạch). |
 | `claude-anti` | `antigravity-skills/claude-anti/SKILL.md` | `%USERPROFILE%\.gemini\config\skills\claude-anti\SKILL.md` | Pipeline 2 model không cần Codex: **Claude nhận lệnh gốc đầu tiên** tạo `PLAN_PROMPT.md` siêu chi tiết → Gemini tóm tắt & phản biện thiết kế → Claude khóa `DESIGN_SPEC.md` → vòng lặp liên tục Claude Review ↔ Gemini Rebuttal ↔ Claude Decision ↔ Gemini Fix. |
 | `claude-anti` | `antigravity-skills/claude-anti/SKILL.md` | `%USERPROFILE%\.gemini\config\skills\claude-anti\SKILL.md` | Pipeline 2 model tự động trên Antigravity (không dùng Codex): Claude thiết kế → Gemini review & phân tích → Claude chốt spec → Gemini làm theo & xuất báo cáo `.md` gọn → lặp liên tục **Claude review → Gemini phản biện → Claude chốt → Gemini sửa** tới khi `MILESTONE_APPROVED` / `PROJECT_COMPLETE`. |
+| `claude-solo` | `antigravity-skills/claude-solo/SKILL.md` | `%USERPROFILE%\.gemini\config\skills\claude-solo\SKILL.md` | Gọi thẳng `claude -p --permission-mode bypassPermissions` để **Claude làm 100%** từ nhận prompt nguyên văn đến thiết kế, sửa file và chạy test; **Gemini tuyệt đối không đụng vào code/file** mà chỉ chuyển tiếp prompt và trả kết quả. |
 | `agy-review` | `claude-code-skills/agy-review/SKILL.md` | `%USERPROFILE%\.claude\skills\agy-review\SKILL.md` | Chiều ngược lại cho **Claude Code**: gọi `agy -p --mode plan --disable-slash-commands` làm reviewer read-only chống spam. |
 
-## 3. Lưu ý đồng bộ khi chỉnh sửa skill
+## 3. Quy trình bắt buộc mỗi lần thêm/sửa skill và push Git
 
-- Các file đang chạy thật nằm ở `%USERPROFILE%\.gemini\config\skills\` (Antigravity) và `%USERPROFILE%\.claude\skills\` (Claude Code).
-- Khi chỉnh sửa skill trong repo `D:\ai-review-skills` từ phiên chat mới, nhớ **copy đồng bộ ra thư mục global** (xem lệnh trong `README.md`) rồi `git commit && git push` để giữ đồng nhất giữa máy local và GitHub.
+Mỗi khi thêm mới hoặc chỉnh sửa skill trong `D:\ai-review-skills`, luôn làm đủ 3 bước đồng bộ:
+1. **Đồng bộ thư mục global:** copy sang `%USERPROFILE%\.gemini\config\skills\` (Antigravity) hoặc `%USERPROFILE%\.claude\skills\` (Claude Code).
+2. **Cập nhật repo `D:\ai-review-skills`:** cập nhật [README.md](file:///d:/ai-review-skills/README.md) (tiếng Anh), sơ đồ tổng [assets/workflows.svg](file:///d:/ai-review-skills/assets/workflows.svg), và `CHAT_CONTEXT.md`, rồi `git commit && git push`.
+3. **Cập nhật Web Profile (`D:\W3bPro5` → `hothiennhan021.github.io`):** tạo/cập nhật file sơ đồ riêng `assets/skill-<name>.svg`, cập nhật `skillImages` và số lượng skill trong `script.js`, rồi `git commit && git push`.
