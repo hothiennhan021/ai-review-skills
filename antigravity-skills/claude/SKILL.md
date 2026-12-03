@@ -1,16 +1,16 @@
 ---
-name: claude-solo
+name: claude
 description: >-
   Delegate a task 100% to Claude Code CLI (`claude -p`) for end-to-end
   autonomous execution from raw prompt to final implementation and verification.
   Gemini (Antigravity) acts strictly as a zero-touch relay: forwards the user's
   prompt verbatim to Claude, never edits project files, never rewrites the plan,
-  and returns Claude's output directly. Use when the user asks for
-  `claude-solo`, "gọi claude làm hoàn toàn", or wants Claude Code to handle the
-  entire task untouched by Gemini.
+  and returns Claude's output directly. Use whenever the user asks for `claude`,
+  "gọi claude", "nhờ claude", "call claude", "gọi claude làm hoàn toàn", or
+  wants Claude Code to handle the entire task untouched by Gemini.
 ---
 
-# Claude Solo — Full End-to-End Delegation (`claude-solo`)
+# Claude — Full End-to-End Delegation (`claude`)
 
 Hand off the **entire task** to the local **Claude Code CLI (`claude -p`)** so
 Claude handles everything from interpreting the raw prompt to planning,
