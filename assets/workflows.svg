@@ -322,8 +322,8 @@
   <g transform="translate(42, 906)">
     <rect x="0" y="0" width="204" height="52" rx="8" class="step"/>
     <use href="#icon-gemini" x="10" y="9"/>
-    <text x="38" y="24" class="step-title">1. Verbatim Relay</text>
-    <text x="38" y="41" class="step-desc">Forwards raw prompt (0 edits)</text>
+    <text x="38" y="24" class="step-title">1. Context + Prompt</text>
+    <text x="38" y="41" class="step-desc">Chat context + raw prompt</text>
 
     <line x1="204" y1="26" x2="228" y2="26" class="conn"/>
 
