@@ -17,6 +17,7 @@ A collection of custom **Agent Skills** for **Google Antigravity** and **Claude 
 | [`claude`](./antigravity-skills/claude/SKILL.md) | **Antigravity** | Full 100% delegation to **Claude Code CLI (`claude -p --permission-mode bypassPermissions`)**: Gemini attaches concise conversation context alongside the verbatim raw prompt, never touches or edits any project files, and returns Claude's final output directly. | When you want Claude to handle a task end-to-end from Antigravity with chat context, without Gemini touching the code. |
 | [`codex`](./antigravity-skills/codex/SKILL.md) | **Antigravity** | Dual-model pipeline where **Gemini** acts as Chief Brain & Reviewer (like Claude in `claude-anti`) and **Codex (`codex exec --full-auto`, `medium`)** does the heavy implementation: Gemini drafts spec → Codex critiques read-only → Gemini locks spec → Codex builds & tests → continuous **Gemini review → Codex rebuttal/fix → Gemini sign-off** loop until approved. | Offloading heavy coding & test execution to Codex while Gemini plans, directs, and reviews. |
 | [`claude-codex`](./antigravity-skills/claude-codex/SKILL.md) | **Antigravity** | Zero-touch Gemini orchestrator: **Claude** (read-only) receives context + prompt to analyze & write `CLAUDE_PLAN.md` → **Codex** (`--full-auto`, `medium`) implements & verifies → continuous **Claude + Codex dual review-fix loop** until both return `APPROVED_NO_ISSUES`. | End-to-end Claude analysis + Codex implementation + Claude/Codex dual review without Gemini editing code. |
+| [`max-optimize`](./antigravity-skills/max-optimize/SKILL.md) | **Antigravity** | Relentless 6-dimension **Audit → Deep Analysis → Refactor/Optimize → Non-Regression Ratchet** loop until `PERFECT_CONVERGED`. Supports cascading models (**Model 1** as Chief Brain delegating down to **Model 2 / Model 3**), or runs 100% on the **native base model** when no model is specified. | Pushing critical code, algorithms, or RTL/embedded modules to peak correctness & efficiency. |
 | [`skill-update`](./antigravity-skills/skill-update/SKILL.md) | **Antigravity** | Meta-workflow for adding, editing, renaming, or deleting skills: syncs global folders, updates English `README.md`, `assets/workflows.svg`, `CHAT_CONTEXT.md`, updates Web Profile (`D:\W3bPro5` SVG + `script.js`), and pushes both repos. | Keeping skills, diagrams, docs, and the portfolio web profile 100% in sync automatically. |
 | [`agy-review`](./claude-code-skills/agy-review/SKILL.md) | **Claude Code** | Invokes Antigravity CLI (`agy -p --mode plan`) as a read-only external reviewer for Claude Code with anti-spam and convergence guardrails. | Coding primarily in Claude Code while getting independent review from Antigravity. |
 
@@ -38,6 +39,7 @@ ai-review-skills/
 │   ├── claude/SKILL.md
 │   ├── codex/SKILL.md
 │   ├── claude-codex/SKILL.md
+│   ├── max-optimize/SKILL.md
 │   └── skill-update/SKILL.md
 └── claude-code-skills/
     └── agy-review/SKILL.md
@@ -71,6 +73,7 @@ Copy-Item -Recurse -Force ".\claude-code-skills\*" "$env:USERPROFILE\.claude\ski
   - *"Call `claude`: `<your exact task for Claude>`"* (or *"gọi claude `<yêu cầu>`"*)
   - *"Run `codex` to build: `<project/task description>`"* (or *"gọi codex `<yêu cầu>`"*)
   - *"Run `claude-codex` to build: `<project/task description>`"* (or *"gọi claude codex `<yêu cầu>`"*)
+  - *"Run `max-optimize` `[optional: claude codex gemini]` on `<target>`"* (or *"chạy tối ưu tuyệt đối `<target>`"*)
   - *"Run `skill-update` to `<add/edit/rename/delete a skill>`"*
 - In **Claude Code**:
   - `/agy-review` or *"run `agy-review` and auto-fix the findings"*
