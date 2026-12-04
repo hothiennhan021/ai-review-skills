@@ -2,78 +2,64 @@
 name: claude
 description: >-
   Delegate a task 100% to Claude Code CLI (`claude -p`) for end-to-end
-  autonomous execution from prompt to final implementation and verification.
-  Gemini (Antigravity) acts strictly as a zero-touch relay: attaches concise
-  factual context from the current conversation alongside the user's verbatim
-  prompt, never edits project files, never rewrites the user's request, and
-  returns Claude's output directly. Use whenever the user asks for `claude`,
-  "gọi claude", "nhờ claude", "call claude", "gọi claude làm hoàn toàn", or
-  wants Claude Code to handle the entire task untouched by Gemini.
+  autonomous execution with zero-bloat KV-cache-friendly flags. Gemini acts
+  strictly as a zero-touch relay: attaches concise factual conversation context
+  alongside the user's verbatim prompt via `stdin`, strips unused system/MCP
+  overhead, never edits project files, and returns Claude's output directly. Use
+  whenever the user asks for `claude`, "gọi claude", "nhờ claude", "call claude",
+  or "gọi claude làm hoàn toàn".
 ---
 
-# Claude — Full End-to-End Delegation with Context (`claude`)
+# Claude v2 — Lean Zero-Touch End-to-End Delegation (`claude`)
 
-Hand off the **entire task** to the local **Claude Code CLI (`claude -p`)** so
-Claude handles everything from planning and editing files to running
-commands/tests and delivering the final result — while giving Claude the
-relevant context from the current Antigravity conversation so it doesn't start
-blind.
+Hand off the **entire task** to **Claude Code CLI (`claude -p`)** with relevant
+Antigravity conversation context and **KV-cache-preserving, zero-bloat flags** so
+Claude executes end-to-end without wasting tokens on unused system/MCP schemas.
 
 ## Strict Zero-Touch Rule for Gemini (Non-Negotiable)
 
 - **Gemini MUST NOT edit, create, or delete any project files** (before, during,
   or after calling Claude).
-- **Gemini MUST NOT alter or rewrite the user's request** — always include the
-  user's exact raw prompt verbatim.
-- **Gemini MUST attach concise factual context** from the current conversation
-  when relevant (prior messages, discussed files/paths, error logs, constraints,
-  or decisions already agreed with the user). Keep it brief and objective; do
-  **NOT** invent an implementation plan or take over architecture decisions.
-- **Gemini MUST NOT run local fixes, review/override Claude's edits, or fall
-  back to doing the task itself** if `claude` fails.
+- **Gemini MUST NOT alter or rewrite the user's request** — include the exact
+  raw prompt verbatim.
+- **Gemini MUST attach concise factual context** (`< 80` lines) from the current
+  conversation when relevant (prior decisions, exact file paths, condensed error
+  excerpts — never dump multi-hundred-line raw logs).
+- **Gemini MUST NOT fall back to doing the task itself** if `claude` fails.
 
-Gemini's sole job is:
-1. Package concise conversation context (if any) + the user's verbatim prompt.
-2. Pipe it to `claude -p` and wait for Claude to finish.
-3. Relay Claude's final output and exit code back to the user cleanly.
+## Invocation Command (Windows PowerShell 5.1 — Token-Lean & Escape-Safe)
 
-## Invocation Command (Windows PowerShell)
-
-Pass the context + verbatim prompt via a single-quoted PowerShell here-string
-(`@'...'@`) piped to `claude -p` so quotes, backticks, `$variables`, and
-multiline text are never corrupted by shell escaping:
+Place static context before the request via single-quoted here-string `@'...'@`
+piped to `claude -p`, using `--exclude-dynamic-system-prompt-sections` (preserves
+Anthropic's 90% KV cache across multi-turn internal edits), `--disable-slash-commands`,
+`--no-chrome`, and `--strict-mcp-config` (omit `--strict-mcp-config` ONLY when
+the user's prompt explicitly asks Claude to use an external MCP server):
 
 ```powershell
 $prompt = @'
 ## Conversation Context (from Antigravity)
-<Concise factual summary of relevant prior chat context, discussed files/errors/decisions — or "None (fresh task)." if no prior context>
+<Concise factual summary of relevant prior chat context, files, or errors — or "None (fresh task).">
 
 ## User Request (Verbatim)
 <USER_RAW_PROMPT_VERBATIM>
 '@
-$prompt | claude -p --permission-mode bypassPermissions --no-session-persistence
+$prompt | claude -p --permission-mode bypassPermissions --disable-slash-commands --strict-mcp-config --no-chrome --exclude-dynamic-system-prompt-sections --no-session-persistence --effort medium
 ```
 
-### Optional Modes (Only If User Explicitly Requests)
+### Adaptive Effort & Optional Flags
+- **Effort scaling (`--effort`)**: Use `low` for trivial mechanical edits/docs,
+  `medium` (default) for standard coding/debugging, or `high` when the user
+  requests deep architectural/concurrency root-cause work.
 - **Keep session history** (for later `claude --resume`): omit
-  `--no-session-persistence`.
-- **Safer permission mode**: if the user explicitly asks to restrict shell/write
-  permissions, replace `bypassPermissions` with `acceptEdits` or `auto` (or
-  `plan` for read-only). Default is `bypassPermissions` so Claude can complete
-  edits and run build/test commands end-to-end without hanging on interactive
-  prompts.
+  `--no-session-persistence` only if requested.
+- **Restricted permissions**: replace `bypassPermissions` with `acceptEdits`,
+  `auto`, or `plan` only if the user explicitly requests restricted execution.
 
-## Execution & Guardrails
+## Guardrails
 
-1. **Single-shot delegation**: Invoke `claude -p` once with the context +
-   verbatim prompt and let Claude run to completion (for long tasks, let the
-   command run in the background and wait for completion rather than killing it
-   early).
-2. **Fail-fast on CLI errors**: If `claude` is not installed, unauthenticated,
-   rate-limited, or exits with a non-zero error code:
-   - Do **NOT** retry in a tight loop.
-   - Do **NOT** touch any project files or attempt to finish the task as Gemini.
-   - Report the exact CLI error/exit code and stop.
-3. **Final Relay**: Present Claude's final summary/response directly to the
-   user. Optionally mention `git status -s` only if the user explicitly asks
-   for a change list.
+1. **Single-shot delegation**: Run to completion (allow background execution for
+   long builds/tests; do not kill early).
+2. **Fail-fast**: On missing binary, auth error, quota/rate limit, or non-zero
+   exit, do **NOT** retry in a tight loop and do **NOT** edit files as Gemini —
+   report the exact error and stop.
+3. **Final Relay**: Return Claude's final response directly to the user.

@@ -1,241 +1,131 @@
 ---
 name: gemini-claude-codex
 description: >-
-  Run a fully autonomous, overnight-capable tri-model project pipeline mixing
-  Gemini (Antigravity), Claude CLI (`claude -p`), and Codex CLI (`codex`).
-  Claude receives the user's raw command FIRST to generate the structured
-  prompt/plan Markdown (`.ai-workflow/PLAN_PROMPT.md`) and acts as sole Chief
-  Architect making all design and fix decisions without editing files; Codex
-  operates strictly read-only to summarize the codebase per Claude's scout
-  prompt (saving Claude tokens) and review design/code (2 rounds per
-  milestone); Gemini executes strictly under Claude's orders. Loops hands-off
-  without asking the user until all project requirements are complete. Use when
-  the user asks for `gemini-claude-codex`, tri-model project execution, or
-  autonomous overnight project building with Gemini + Claude + Codex.
+  Run a fully autonomous, token-optimized, overnight-capable tri-model project
+  pipeline mixing Gemini (Antigravity), Claude CLI (`claude -p`), and Codex CLI
+  (`codex`). Features Fast-Path triage for small tasks, Wave DAG milestones,
+  Claude 0-tool pure-brain calls (`--tools ""`), lean Codex (`-c 'mcp_servers={}'
+  --ephemeral`), Static-Prefix KV-cache prompts, `ISSUES_LEDGER.md`, and
+  `overnight-runner.ps1` v2 (~70% Gemini -> ~70% `gpt-6.2-sol` fallback). Use
+  when the user asks for `gemini-claude-codex`, tri-model project execution, or
+  autonomous overnight building with Gemini + Claude + Codex.
 ---
 
-# Tri-Model Autonomous Project Pipeline (Gemini + Claude + Codex)
+# Tri-Model Autonomous Pipeline v2 — Gemini + Claude + Codex (`gemini-claude-codex`)
 
 Orchestrate an end-to-end, hands-off project build across **three strictly
-separated roles** until every requirement is verified complete — suitable for
-long unattended / overnight runs (best combined with `/goal`).
+separated roles** with **Static-Prefix KV-Cache alignment**, **0-tool Claude
+brain calls**, and **Wave-capable milestones** (best paired with `/goal`).
 
-## Strict Role Boundaries (Non-Negotiable)
+## Strict Role Boundaries & Token Diet (Non-Negotiable)
 
-Default model stack (all at **`medium`** reasoning effort):
-- **Gemini**: Gemini 4 Neon (`medium`)
-- **Claude**: Opus 5.5 (`medium`)
-- **Codex / GPT**: `gpt-6.2-sol` (`-c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"'`)
+Default model stack:
+- **Claude (`claude -p`)**: Opus (`medium` effort) — **SOLE CHIEF ARCHITECT & RULER**
+  - **0-Tool Pure-Brain Mode** (when reading `.ai-workflow/*.md` via `stdin`):
+    ```powershell
+    $prompt | claude -p --tools "" --disable-slash-commands --strict-mcp-config --no-chrome --exclude-dynamic-system-prompt-sections --no-session-persistence --effort medium
+    ```
+    Strips 100% of built-in/MCP tool schemas (`-10k..20k` tokens/call), locks
+    1-turn execution, and preserves Anthropic's 90% KV Prompt Cache across edits.
+    *(Only switch `--tools ""` to `--permission-mode plan --tools "Read,Grep,Glob"`
+    if Claude explicitly needs to inspect a cited line not included in the digest).*
+  - Claude **NEVER** edits files directly and **NEVER** scans raw repositories.
+- **Codex / GPT (`gpt-6.2-sol`)**: **LEAN SCOUT (`low`), REVIEWER (`medium`) & STAGE-2 FALLBACK WORKER**
+  - **Stage 1 (Normal — Gemini active, strictly read-only, MCP-stripped)**:
+    - Scout (`low` effort):
+      ```powershell
+      $prompt | codex exec -s read-only --ephemeral -c 'mcp_servers={}' -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="low"' -o .ai-workflow/PROJECT_SUMMARY.md -
+      ```
+    - Design / Code Review (`medium` effort):
+      ```powershell
+      $prompt | codex review -c 'mcp_servers={}' -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' --uncommitted -
+      ```
+  - **Stage 2 (Overnight Fallback ONLY — after Gemini ~70% cap or quota stop)**:
+    `codex exec -s workspace-write --ephemeral -c 'mcp_servers={}' -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' -`
+    executes strictly under Claude's `DESIGN_SPEC.md` + `FIX_PLAN`, while
+    **Claude** reviews compact diffs + `VERIFY_LOG.md` (GPT never self-reviews).
+- **Gemini (Antigravity — YOU)**: **ORCHESTRATOR, SHELL-LOG COMPRESSOR & STRICT WORKER**
+  - Implements **strictly** what Claude locks in `DESIGN_SPEC.md` / `FIX_PLAN`
+    (zero unauthorized architectural improvisation; route any spec ambiguity to
+    Claude via `.ai-workflow/BLOCKER.md`).
+  - Compresses all build/test/sim stdout at the shell edge (`< 40` deduplicated
+    lines in `VERIFY_LOG.md`; full raw log saved to `.ai-workflow/logs/`).
 
-1. **Claude (`claude -p`) — SOLE CHIEF BRAIN (Architect & Decision Maker)**
-   - Owns **every** architectural decision, design specification, milestone
-     plan, work order, and analysis/resolution of review findings.
-   - **Strictly read-only**: Always invoke with
-     `-p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit"`.
-     Claude NEVER edits files directly.
-   - **Strict token-saving diet**: NEVER ask Claude to scan or explore the whole
-     repository. Always pre-summarize project state, diffs, reviews, and test
-     logs into compact Markdown files under `.ai-workflow/` (via Codex
-     `read-only` or Gemini) so Claude only reads concise `.md` digests (and at
-     most specific cited lines).
+## Workflow State & KV-Cache Ordering (`.ai-workflow/`)
 
-2. **Codex / GPT (`gpt-6.2-sol`) — READ-ONLY SCOUT & REVIEWER (Stage 1) / FALLBACK WORKER (Stage 2)**
-   - **Stage 1 (Normal mode — Gemini active)**: **NEVER modifies project files.**
-     Only ever run:
-     - `codex exec -s read-only -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' -o <out.md> "<prompt>"`
-       to read the codebase and generate compact `.md` summaries for Claude, or
-       to review design specs.
-     - `codex review -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' <SCOPE_FLAGS> "<prompt>"`
-       to review code changes.
-   - **Stage 2 (Overnight Fallback ONLY — after Gemini hits its ~70% budget cap or quota error)**:
-     `gpt-6.2-sol` may take over as **Strict Worker** (`codex exec -s workspace-write -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"'`)
-     strictly following Claude's `.ai-workflow/DESIGN_SPEC.md`, `STATE.md`, and
-     `FIX_PLAN_*.md`. In Stage 2, `gpt-6.2-sol` NEVER reviews its own code —
-     **Claude** reviews compact diffs + `VERIFY_LOG.md` instead.
-
-3. **Gemini 4 Neon (Antigravity — YOU) — PROMPT REFINER, ORCHESTRATOR & STRICT WORKER**
-   - Refines the user's raw prompt into a clean `.ai-workflow/PLAN_PROMPT.md`.
-   - Orchestrates all phases and calls to Claude/Codex continuously **without
-     asking the user**.
-   - **STRICT WORKER RULE (No Overstepping)**:
-     - Implement **ONLY** what Claude explicitly specifies in `DESIGN_SPEC.md`,
-       `WORK_ORDERS.md`, and `FIX_PLAN_*.md`.
-     - **NEVER** change architecture, interfaces, protocols, data formats, or
-       design trade-offs on your own.
-     - **NEVER** independently decide how to resolve Codex design/logic review
-       findings — always send Codex's review to **Claude** to analyze and issue
-       a concrete `FIX_PLAN`, then execute Claude's `FIX_PLAN` faithfully.
-     - If any requirement or spec detail is ambiguous during implementation,
-       write a concise question to `.ai-workflow/BLOCKER.md` and ask **Claude**
-       to decide — do not guess.
-
-## Workflow State Directory (`.ai-workflow/`)
-
-Store all handoff Markdown files in `.ai-workflow/` inside the project root:
-- If inside a git repo, add `.ai-workflow/` to `.git/info/exclude` (local-only
-  ignore, does not dirty `.gitignore`) so `codex review --uncommitted` reviews
-  only real project code.
-- Maintain `.ai-workflow/STATE.md` after every phase/milestone (current
-  milestone, completed milestones, latest verification status, next step) so
-  long overnight runs never lose track and can resume cleanly if quota runs out.
+- Add `.ai-workflow/` to `.git/info/exclude` so `codex review --uncommitted`
+  inspects only real project code.
+- Maintain `.ai-workflow/STATE.md` and append-only `.ai-workflow/ISSUES_LEDGER.md`
+  (`F-01 | [P0/P1/P2] | file:line | trace | OPEN / FIXED(Rk) / REJECTED(proof)`).
+- **Static-Prefix First Law**: Every `stdin` prompt piped to `claude` or `codex`
+  MUST place static instructions + `PLAN_PROMPT.md` + `DESIGN_SPEC.md` +
+  `ISSUES_LEDGER.md` **before** dynamic milestone/round deltas so Round `2+`
+  achieves 75%–90% KV-cache hits.
 
 ---
 
 ## End-to-End Autonomous Workflow
 
-### Phase 0: Claude Receives Command First → Plan/Prompt `.md` → Low-Cost Codebase Digest
+### Phase 0 & 1: Adaptive Plan, Low-Cost Scout & Locked Wave Spec
 
-1. **Claude receives the user's raw command FIRST (Mandatory)**:
-   - Pass the user's exact request directly to `claude -p` (do NOT let Gemini
-     rewrite or filter the user's prompt first) so Claude immediately produces
-     an **ultra-detailed, zero-ambiguity** `.ai-workflow/PLAN_PROMPT.md`:
-     ```powershell
-     claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect receiving the user's raw project request first. Do NOT scan the repo yet and do NOT edit files. Raw user request: <RAW_USER_PROMPT>. Output an EXTREMELY DETAILED, zero-ambiguity Markdown plan and worker prompt (.ai-workflow/PLAN_PROMPT.md) so the worker (Gemini) CANNOT drift from the user's intent. Include: (1) Exact Functional & Non-Functional Requirements + Explicit Non-Goals / DO-NOTs, (2) Detailed Architecture & Invariants (exact data/control flow, interfaces/ports/bit-widths/timing/APIs/schemas as applicable), (3) Exact Edge-Case & Error-Handling Rules (leave ZERO room for guessing), (4) Objective Verification & Acceptance Criteria, and (5) a laser-focused Scout Prompt telling Codex (read-only) specifically what to inspect in the workspace to produce a compact summary for you."
-     ```
-   - Save Claude's output to `.ai-workflow/PLAN_PROMPT.md` (this is the
-     authoritative requirements & anti-drift baseline for the entire run).
-2. **Generate compact project summary via Codex Read-Only per Claude's Scout Prompt (Save Claude tokens)**:
-   - If the workspace already has files/code/docs, run Codex read-only using
-     the scout instructions Claude wrote in `.ai-workflow/PLAN_PROMPT.md`:
-     ```powershell
-     codex exec -s read-only -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' -o .ai-workflow/PROJECT_SUMMARY.md "Read-only inspection of this workspace following the Scout Prompt inside .ai-workflow/PLAN_PROMPT.md. Write a concise, high-density Markdown technical summary (under 250 lines) for the Chief Architect: directory tree, existing modules/interfaces/specs, build/test/simulation commands, dependencies, and current gaps relative to .ai-workflow/PLAN_PROMPT.md. Do NOT edit any files."
-     ```
-   - If the workspace is brand new / empty, Gemini writes a 5-line
-     `.ai-workflow/PROJECT_SUMMARY.md` noting an empty repo and available local
-     toolchains.
+- **Fast-Path (Small Task `<= 2` files, no new architecture)**:
+  1. Generate a `< 100`-line target file slice in `.ai-workflow/PROJECT_SUMMARY.md`.
+  2. Pipe `[Role Rules] + [User Verbatim Prompt] + [PROJECT_SUMMARY.md]` via
+     `stdin` (`@'...'@`) to **0-Tool Claude** (`--tools ""`) in a **single pass**
+     to output `.ai-workflow/DESIGN_SPEC.md` (`M1` only), then jump straight to
+     **Phase 2** (saves ~60% opening tokens).
 
----
-
-### Phase 1: Design & Idea Convergence (Claude Designs ↔ Codex Reviews)
-
-Loop until Codex approves the design (safety cap: 4 design rounds):
-
-1. **Claude designs (token-efficient, ultra-detailed anti-drift spec)**:
-   ```powershell
-   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect. Read ONLY .ai-workflow/PLAN_PROMPT.md and .ai-workflow/PROJECT_SUMMARY.md (plus .ai-workflow/DESIGN_REVIEW.md if it exists). Do NOT scan the whole repo. Produce an EXTREMELY DETAILED, zero-ambiguity Markdown design specification so the worker (Gemini) cannot drift or improvise: exact file/module map, exact interfaces/signatures/ports/bit-widths/clock-reset/latency/FSM/schemas, exact data flow, explicit edge-case behavior, explicit DO-NOTs, exact verification/test commands, and an ordered list of small, independently testable milestones (M1..Mk) with step-by-step worker prompts for Gemini. Output the full Markdown document."
-   ```
-   - Save Claude's output to `.ai-workflow/DESIGN_SPEC.md`.
-2. **Codex reviews the design (read-only)**:
-   ```powershell
-   codex exec -s read-only -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' -o .ai-workflow/DESIGN_REVIEW.md "Read-only design review of .ai-workflow/DESIGN_SPEC.md against .ai-workflow/PLAN_PROMPT.md and .ai-workflow/PROJECT_SUMMARY.md. Check for architectural flaws, missing edge cases, ambiguous interfaces/specs that could cause worker mistakes, or untestable milestones. Tag issues [P0]/[P1]/[P2]. If the design is solid and unambiguous enough to implement cleanly, output clearly: DESIGN_APPROVED."
-   ```
-3. **Convergence check**:
-   - If `.ai-workflow/DESIGN_REVIEW.md` contains `DESIGN_APPROVED` (or zero
-     valid P0/P1 flaws) → lock `.ai-workflow/DESIGN_SPEC.md` and proceed to
-     **Phase 2**.
-   - Otherwise → loop back to Step 1 so Claude updates `DESIGN_SPEC.md` based
-     on `DESIGN_REVIEW.md`.
-
-Update `.ai-workflow/STATE.md` with the locked milestone list `M1..Mk`.
+- **Full Project Mode (`> 2` files / new architecture)**:
+  1. **Claude Receives Raw Command First (`0-Tool` Pure Brain)**:
+     Pipe the verbatim user request via PowerShell here-string `@'...'@` to
+     `claude -p --tools "" ...` to write `.ai-workflow/PLAN_PROMPT.md`
+     (exact requirements, `DO-NOTs`, invariants, edge cases, verification
+     criteria, and a laser-focused Scout Prompt).
+  2. **Codex `low`-Effort Read-Only Scout**:
+     Pipe `PLAN_PROMPT.md`'s Scout Prompt to `codex exec -s read-only --ephemeral -c 'mcp_servers={}' -c 'model_reasoning_effort="low"' -o .ai-workflow/PROJECT_SUMMARY.md -`
+     (`< 220` lines; or write a 5-line summary directly if the workspace is empty).
+  3. **Claude Drafts & Locks `DESIGN_SPEC.md` ↔ Codex Design Critique** (cap 3 rounds):
+     - Pipe `[Static Role] + [PLAN_PROMPT.md] + [PROJECT_SUMMARY.md] (+ [DESIGN_REVIEW.md])`
+       to 0-Tool Claude → `.ai-workflow/DESIGN_SPEC.md` (with ordered milestones
+       `M1..Mk` annotated with `depends_on` and disjoint `owned_files` for Wave
+       grouping).
+     - Pipe `[DESIGN_SPEC.md] + [PLAN_PROMPT.md]` to `codex exec -s read-only --ephemeral -c 'mcp_servers={}' -c 'model_reasoning_effort="medium"' -o .ai-workflow/DESIGN_REVIEW.md -`
+       until `DESIGN_APPROVED`.
 
 ---
 
-### Phase 2: Milestone Execution Loop (Hands-Off Until All Milestones Done)
+### Phase 2: Milestone / Wave Execution Loop
 
-Repeat for each milestone `Mi` in `M1..Mk`:
+For each milestone `Mi` (independent milestones in the same Wave with disjoint
+`owned_files` may be implemented concurrently via subagents/`branch` before the
+review gate):
 
-#### Step 2.1: Gemini Implements Milestone `Mi` (Strict Worker Mode)
-1. Implement **strictly** what Claude specified for `Mi` in
-   `.ai-workflow/DESIGN_SPEC.md` (no unauthorized architectural changes).
-2. Run local verification (compile, build, simulation, unit tests, lint).
-   Fix purely mechanical syntax/typo errors locally until local checks run
-   cleanly.
-3. Write a concise summary of changes + verification command outputs to
-   `.ai-workflow/VERIFY_LOG.md` (keep under ~80 lines to save Claude tokens).
-
-#### Step 2.2: Codex Review Round 1 (Read-Only) → Claude Analyzes → Gemini Fixes
-1. **Codex Review Round 1**:
-   ```powershell
-   codex review -c 'model_reasoning_effort="medium"' --uncommitted "Milestone Mi Review (Round 1). Strictly review all changes against .ai-workflow/DESIGN_SPEC.md and .ai-workflow/PLAN_PROMPT.md. Report real bugs, logic/timing/edge-case/security flaws, spec deviations, and minor/nit issues tagged [P0]/[P1]/[P2] with file path and line. If completely clean, output: APPROVED_NO_ISSUES."
-   ```
-   - Save Codex's output to `.ai-workflow/CODEX_REVIEW_R1.md`.
-   - If `APPROVED_NO_ISSUES` → skip Round 2, mark `Mi` complete in
-     `.ai-workflow/STATE.md`, and advance to `M(i+1)`.
-2. **Claude Analyzes Round 1 & Writes Exact `FIX_PLAN` (Token-Saving)**:
-   ```powershell
-   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Architect reviewing Codex's Round 1 findings for Milestone Mi. Read ONLY .ai-workflow/CODEX_REVIEW_R1.md, .ai-workflow/VERIFY_LOG.md, and .ai-workflow/DESIGN_SPEC.md (only open specific source lines explicitly cited in the review if needed; do NOT scan the repo). Decide which findings are valid vs false positives, and output a concise, unambiguous step-by-step FIX_PLAN telling the worker (Gemini) exactly which files/lines to edit and how, plus any verified false positives to explain to Codex."
-   ```
-   - Save Claude's output to `.ai-workflow/FIX_PLAN_R1.md`.
-3. **Gemini Executes `FIX_PLAN_R1.md` Strictly**:
-   - Apply every edit exactly as Claude instructed in `.ai-workflow/FIX_PLAN_R1.md`.
-   - Re-run local verification and update `.ai-workflow/VERIFY_LOG.md`.
-
-#### Step 2.3: Codex Review Round 2 (Read-Only) → Claude Analyzes → Gemini Fixes
-1. **Codex Review Round 2**:
-   ```powershell
-   codex review -c 'model_reasoning_effort="medium"' --uncommitted "Milestone Mi Follow-up Review (Round 2). Previous fixes applied per architect plan: <1-line summary>. Architect-verified non-issues: <none or 1-line rationale>. Verify fixes, check for regressions, and report any remaining [P0]/[P1]/[P2] issues. If clean, output: APPROVED_NO_ISSUES."
-   ```
-   - Save Codex's output to `.ai-workflow/CODEX_REVIEW_R2.md`.
-   - If `APPROVED_NO_ISSUES` → mark `Mi` complete in `.ai-workflow/STATE.md`
-     and advance to `M(i+1)`.
-2. **Claude Analyzes Round 2 & Writes Exact `FIX_PLAN_R2.md`**:
-   - Same token-saving `claude -p` call reading ONLY `.ai-workflow/CODEX_REVIEW_R2.md`,
-     `.ai-workflow/VERIFY_LOG.md`, and cited lines.
-   - Save output to `.ai-workflow/FIX_PLAN_R2.md`.
-3. **Gemini Executes `FIX_PLAN_R2.md` Strictly & Verifies Locally**:
-   - Apply Claude's exact fixes and re-run local verification.
-   - If local tests/build still fail OR critical `[P0]` blockers remain, run
-     one extra Codex+Claude fix pass before moving on (never advance with a
-     broken build/test suite).
-   - Otherwise, update `.ai-workflow/STATE.md` and immediately proceed to
-     milestone `M(i+1)` without asking the user.
-
-*(Token-saving refresh: Every 2–3 milestones on large projects, refresh
-`.ai-workflow/PROJECT_SUMMARY.md` via `codex exec -s read-only` so Claude
-always has an up-to-date compact map without reading raw files.)*
+1. **Gemini Implements `Mi` Strictly & Compresses Verification**:
+   - Follow `DESIGN_SPEC.md` faithfully; run local build/sim/tests/lint; write
+     deduplicated `< 60`-line `.ai-workflow/VERIFY_LOG.md`.
+2. **Codex Review → Claude `FIX_PLAN` (Up to 2 Rounds per Milestone)**:
+   - Pipe Static-Prefix context (`DESIGN_SPEC` section + `ISSUES_LEDGER.md` +
+     round delta at bottom) to `codex review -c 'mcp_servers={}' -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' --uncommitted -`
+     → `.ai-workflow/CODEX_REVIEW_Rk.md`.
+   - If `APPROVED_NO_ISSUES` → mark `Mi` done in `STATE.md` and advance!
+   - Otherwise, pipe `[Static Role] + [DESIGN_SPEC Mi] + [ISSUES_LEDGER.md] + [VERIFY_LOG.md] + [CODEX_REVIEW_Rk.md + cited snippets]`
+     to **0-Tool Claude** → `.ai-workflow/FIX_PLAN_Rk.md` + update `ISSUES_LEDGER.md`.
+   - Gemini applies `FIX_PLAN_Rk.md` in one batch and re-verifies locally before
+     Round 2 (run one extra pass only if `[P0]` or build failure remains).
 
 ---
 
-### Phase 3: Final Full-Project Verification & Claude Sign-Off
+### Phase 3: Final Verification & 0-Tool Claude Sign-Off
 
-1. **Full local verification (Gemini)**: Run the complete build, full test
-   suite / simulation, and any acceptance checks from `REQUIREMENTS.md`. Save
-   concise results to `.ai-workflow/FINAL_VERIFY.md`.
-2. **Final project digest (Codex Read-Only)**:
-   ```powershell
-   codex exec -s read-only -c 'model_reasoning_effort="medium"' -o .ai-workflow/FINAL_SUMMARY.md "Read-only final audit of the project against .ai-workflow/PLAN_PROMPT.md and .ai-workflow/DESIGN_SPEC.md. Summarize completed deliverables, any missing requirements, or remaining bugs/risks in under 200 lines. Do NOT edit files."
-   ```
-3. **Final Claude Sign-Off**:
-   - Claude reads ONLY `.ai-workflow/PLAN_PROMPT.md`,
-     `.ai-workflow/FINAL_SUMMARY.md`, and `.ai-workflow/FINAL_VERIFY.md`.
-   - If Claude outputs `PROJECT_COMPLETE` → finish and deliver the final
-     report.
-   - If Claude identifies any missing requirement or final fix → Claude outputs
-     `.ai-workflow/FINAL_FIX_PLAN.md`, Gemini executes it strictly, re-runs
-     full verification, and loops back to Step 1 of Phase 3 until
-     `PROJECT_COMPLETE`.
+1. Gemini runs full build/test/acceptance suite → compressed `FINAL_VERIFY.md`.
+2. Codex (`low`/`medium` read-only, MCP-stripped) writes `< 180`-line `FINAL_SUMMARY.md`.
+3. 0-Tool Claude reads `PLAN_PROMPT.md` + `FINAL_SUMMARY.md` + `FINAL_VERIFY.md` →
+   outputs `PROJECT_COMPLETE` (or `FINAL_FIX_PLAN.md` if any gap remains).
 
 ---
 
-## Overnight Budget & Two-Stage Fallback (Preserve ~20% Buffer)
+## Overnight Two-Stage Runner ([overnight-runner.ps1](./scripts/overnight-runner.ps1))
 
-Because neither Antigravity nor Codex exposes exact live `%` remaining quota
-via CLI, preserve a ~20% buffer on both sides by running through the bundled
-PowerShell runner [overnight-runner.ps1](./scripts/overnight-runner.ps1) with
-conservative ~70% budget caps (weighted tokens / max turns):
-
-- **Weighted token estimate**:
-  `Score = input_uncached + 0.1 * input_cached + 4 * (output + thinking)`
-- **Stage 1 (Gemini 4 Neon `medium`)**: Runs milestones until `PROJECT_COMPLETE`,
-  OR Gemini reaches its configured ~70% cap (or hits a quota error) → saves
-  `.ai-workflow/STATE.md` and automatically switches to Stage 2.
-- **Stage 2 (`gpt-6.2-sol` `medium` fallback)**: Resumes from
-  `.ai-workflow/STATE.md` strictly under Claude's spec/fix-plans (with Claude
-  reviewing compact diffs + `VERIFY_LOG.md`, never GPT self-reviewing) until
-  `PROJECT_COMPLETE`, OR `gpt-6.2-sol` reaches its configured ~70% cap (or hits
-  a quota error) → saves final `.ai-workflow/STATE.md` and **STOPS CLEANLY**.
-
-## Overnight & Quota-Safety Rules
-
-- **Never pause to ask the user** during Phases 0–3. Keep driving autonomously
-  until `PROJECT_COMPLETE` or a configured budget/quota stop triggers.
-- **Graceful checkpoint on budget/quota/rate-limit/CLI failure**: If `claude`,
-  `agy`, or `codex` hits its configured budget cap, exhausted credits, rate
-  limit, or auth error, do **NOT** retry in an infinite tight loop. Immediately
-  save the exact resume state (phase, milestone, completed/pending steps, last
-  review/fix file) to `.ai-workflow/STATE.md`, report the exact reason and
-  progress so far, and stop (or hand off to Stage 2 if Gemini cap triggered).
-- **Final Report**: Summarize (1) overall completion status, (2) milestones
-  completed and which stage/model executed them, (3) key architectural & review
-  decisions made by Claude/Codex, (4) final build/test/simulation results, and
-  (5) any remaining items if stopped early by budget/quota.
+Preserves a ~20% quota buffer on both workers with Pre-Flight CLI checks, closed
+`stdin`, `--disable-slash-commands`, and a 2-turn Zero-Progress stall breaker:
+- **Stage 1 (`Gemini 4 Neon` `medium`)** → up to configured ~70% cap → checkpoints `STATE.md` → hands off to **Stage 2 (`gpt-6.2-sol` `medium`)** → up to ~70% cap → clean stop.

@@ -1,134 +1,116 @@
 ---
 name: claude-codex
 description: >-
-  Run a fully autonomous, hands-off dual-model build & review pipeline where
-  Gemini (Antigravity) acts strictly as a zero-touch orchestrator/context relay
-  (never editing project code): (1) Claude CLI (`claude -p`, read-only) receives
-  conversation context + the verbatim prompt to analyze and write an exact
-  execution plan, (2) Codex CLI (`codex exec --full-auto`, `medium`) implements
-  and verifies the plan in `workspace-write` mode, and (3) Claude + Codex run a
-  strict dual review-and-fix loop (Claude read-only review + Codex read-only
-  review -> Codex applies fixes & re-verifies) until both approve with zero
-  remaining issues. Use when the user asks for `claude-codex`, "gọi claude
-  codex", or wants Claude to analyze/plan, Codex to implement, and Claude +
-  Codex to review together without Gemini editing code.
+  Run a fully autonomous, token-optimized dual-model build & review pipeline
+  where Gemini acts strictly as a zero-touch orchestrator/context relay (never
+  editing project code): (1) 0-tool/lean Claude CLI (`claude -p`) writes the
+  execution plan, (2) lean Codex CLI (`codex exec --full-auto --ephemeral`)
+  implements and verifies, and (3) Claude + Codex run IN PARALLEL during Phase 3
+  dual review with Static-Prefix KV-cache prompts and `ISSUES_LEDGER.md` until
+  both approve. Use when the user asks for `claude-codex` or "gọi claude codex".
 ---
 
-# Claude Plans → Codex Builds → Claude + Codex Review (`claude-codex`)
+# Claude Plans → Codex Builds → Parallel Claude + Codex Review (`claude-codex`) v2
 
-Orchestrate an end-to-end, hands-off pipeline combining **Claude CLI** (Chief
-Analyst & Lead Reviewer) and **Codex CLI** (Primary Implementer & Second
-Reviewer). **Gemini (Antigravity — YOU)** acts strictly as a **zero-touch
-orchestrator and context relay** — Gemini NEVER edits project source files.
+Orchestrate **Claude CLI** (Chief Planner & Lead Reviewer) and **Codex CLI**
+(Primary Implementer & Independent Reviewer) at **~50% lower review latency**
+and **minimal token burn**. **Gemini (Antigravity — YOU)** is strictly a
+**zero-touch orchestrator and context slicer** — Gemini NEVER edits project
+source files.
 
-## Strict Role Boundaries (Non-Negotiable)
+## Strict Role Boundaries & Lean CLI Profiles
 
-1. **Gemini (Antigravity — YOU) — ZERO-TOUCH ORCHESTRATOR & CONTEXT RELAY**
-   - Packages concise factual context from the current conversation alongside
-     the user's verbatim raw prompt.
-   - Manages `.ai-workflow/*.md` handoff files and runs `claude` / `codex` CLI
-     commands continuously without pausing to ask the user.
-   - **NEVER edits, creates, or deletes project source files** and NEVER falls
-     back to writing code itself if Claude or Codex fails.
+1. **Gemini (YOU) — ZERO-TOUCH ORCHESTRATOR, CONTEXT SLICER & LEDGER KEEPER**
+   - Packages conversation context + verbatim user prompt, slices relevant file
+     maps/diffs into `.ai-workflow/`, launches parallel review jobs, maintains
+     `ISSUES_LEDGER.md`, and **NEVER** edits/creates/deletes project code.
+2. **Claude (`claude -p`) — CHIEF PLANNER & LEAD REVIEWER**
+   - **Phase 1 Planner (`0-Tool` when `PROJECT_SUMMARY.md` is sufficient, or `--tools "Read,Grep,Glob"` if targeted line reads are needed)**:
+     ```powershell
+     $prompt | claude -p --permission-mode plan --tools "Read,Grep,Glob" --disable-slash-commands --strict-mcp-config --no-chrome --exclude-dynamic-system-prompt-sections --no-session-persistence --effort medium
+     ```
+3. **Codex (`codex`) — LEAN SCOUT (`low`), IMPLEMENTER (`medium`) & REVIEWER (`medium`)**
+   - Always pass `-c 'mcp_servers={}'` (and `--ephemeral` on `codex exec`) and
+     pipe prompts via `stdin` (`-`) so PowerShell 5.1 never mangles quotes or
+     loads unused global MCP schemas.
 
-2. **Claude (`claude -p`, read-only) — CHIEF ANALYST, PLANNER & LEAD REVIEWER**
-   - Always invoked read-only:
-     `-p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit"`.
-   - Analyzes the user's request + context, designs the exact implementation
-     plan (`.ai-workflow/CLAUDE_PLAN.md`), and performs lead code reviews in
-     Phase 3.
+## Workflow State & KV-Cache Ordering (`.ai-workflow/`)
 
-3. **Codex (`codex`, `medium` effort) — PRIMARY IMPLEMENTER & SECOND REVIEWER**
-   - **Scout (optional token-saver)** & **Review**:
-     - `codex exec -s read-only -c 'model_reasoning_effort="medium"'`
-     - `codex review -c 'model_reasoning_effort="medium"'`
-   - **Implementation & Fixes (`workspace-write` via `--full-auto`)**:
-     - `codex exec --full-auto -c 'model_reasoning_effort="medium"'`
-   - Owns all code edits, build/simulation/unit test runs, and fix batches.
-
-## Workflow State Directory (`.ai-workflow/`)
-
-- Store handoff Markdown files in `.ai-workflow/` inside the project root.
-- If inside a git repo, add `.ai-workflow/` to `.git/info/exclude` (local-only
-  ignore) so `git diff` and `codex review --uncommitted` only inspect real
-  project code.
-- Maintain `.ai-workflow/STATE.md` across phases so long runs can resume cleanly.
+- Add `.ai-workflow/` to `.git/info/exclude` inside git repos.
+- Maintain `.ai-workflow/STATE.md` and append-only `.ai-workflow/ISSUES_LEDGER.md`.
+- **Static-Prefix First Law**: Always place `[Static Role Rules] -> [CONTEXT_AND_PROMPT.md] -> [CLAUDE_PLAN.md] -> [ISSUES_LEDGER.md]`
+  at the top of `stdin` and round-specific diffs/reports at the bottom.
 
 ---
 
 ## End-to-End Autonomous Workflow
 
-### Phase 0: Context Relay & Optional Repo Digest
-
-1. Write `.ai-workflow/CONTEXT_AND_PROMPT.md` containing:
-   - `## Conversation Context (from Antigravity)`: concise factual summary of
-     relevant prior chat context, files, errors, or decisions (or `None (fresh task).`).
-   - `## User Request (Verbatim)`: the user's exact raw prompt untouched.
-2. **Token-saving repo digest (for non-empty repos)**:
+### Phase 0: Context Relay & Pre-Sliced Repo Digest
+1. Write `.ai-workflow/CONTEXT_AND_PROMPT.md` (`## Conversation Context` +
+   `## User Request (Verbatim)`).
+2. For non-empty repos, generate `< 200`-line `.ai-workflow/PROJECT_SUMMARY.md`
+   via `low`-effort Codex scout:
    ```powershell
-   codex exec -s read-only -c 'model_reasoning_effort="medium"' -o .ai-workflow/PROJECT_SUMMARY.md "Read-only inspection of this workspace. Write a concise Markdown technical summary (under 250 lines) covering directory tree, key modules/interfaces, build/test commands, and gaps relative to .ai-workflow/CONTEXT_AND_PROMPT.md. Do NOT edit files."
+   $scoutPrompt | codex exec -s read-only --ephemeral -c 'mcp_servers={}' -c 'model_reasoning_effort="low"' -o .ai-workflow/PROJECT_SUMMARY.md -
    ```
+   *(Skip this step on small 1–2 file tasks by slicing the target files directly
+   into `PROJECT_SUMMARY.md` at 0 CLI token cost).*
 
----
+### Phase 1: Claude Locks `.ai-workflow/CLAUDE_PLAN.md`
+Pipe `[Static Planner Rules] + [CONTEXT_AND_PROMPT.md] + [PROJECT_SUMMARY.md]`
+via `@'...'@` to `claude -p` (`--tools ""` if summary already includes target
+code, else `--tools "Read,Grep,Glob"`) → save `.ai-workflow/CLAUDE_PLAN.md`
+(exact requirements, file/interface contracts, edge cases, `DO-NOTs`, ordered
+steps, and exact verification commands).
 
-### Phase 1: Claude Analyzes & Writes Execution Plan (Read-Only)
-
+### Phase 2: Codex Implements & Verifies (`--full-auto --ephemeral`)
+Pipe `[CLAUDE_PLAN.md] + [CONTEXT_AND_PROMPT.md]` via `stdin`:
 ```powershell
-claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Chief Analyst and Architect. Read .ai-workflow/CONTEXT_AND_PROMPT.md and .ai-workflow/PROJECT_SUMMARY.md (if present; open only specific files needed, do NOT scan the entire repo). Produce an ultra-detailed, zero-ambiguity Markdown execution plan for Codex covering: (1) Problem analysis & exact requirements, (2) Architecture, exact files to create/modify, interfaces/contracts, and edge cases, (3) Explicit DO-NOTs to prevent drift, (4) Step-by-step implementation order, and (5) Exact local verification commands (build, simulation, tests, lint). Output the full Markdown plan."
-```
-- Save Claude's output to `.ai-workflow/CLAUDE_PLAN.md`.
-
----
-
-### Phase 2: Codex Implements & Verifies (`--full-auto`)
-
-```powershell
-codex exec --full-auto -c 'model_reasoning_effort="medium"' -o .ai-workflow/CODEX_IMPL_REPORT.md "Implement the task strictly according to .ai-workflow/CLAUDE_PLAN.md and .ai-workflow/CONTEXT_AND_PROMPT.md. Respect every interface and DO-NOT constraint. After making all edits, run every verification command specified in CLAUDE_PLAN.md (build, simulation, unit tests, lint) and fix any compile/test failures until everything passes cleanly. End with a concise Markdown report listing changed files, key logic summary, and exact verification outputs."
+$implPrompt | codex exec --full-auto --ephemeral -c 'mcp_servers={}' -c 'model_reasoning_effort="medium"' -o .ai-workflow/CODEX_IMPL_REPORT.md -
 ```
 
+### Phase 3: Parallel Claude + Codex Dual Review & Fix Loop (`MAX_REVIEW_ROUNDS = 6`)
+
+Loop (`round = 1..6`) continuously without asking the user:
+
+1. **Run Claude Lead Review AND Codex Review Concurrently (~50% Faster)**:
+   Write the Static-Prefix review payload to `.ai-workflow/REVIEW_INPUT.md`
+   (`[Static Reviewer Rules] + [CLAUDE_PLAN.md] + [ISSUES_LEDGER.md] + [CODEX_IMPL_REPORT.md + Round k Delta]`)
+   and run both read-only reviewers in parallel PowerShell background jobs
+   (closing/piping `stdin` cleanly):
+   ```powershell
+   $claudeJob = Start-Job -ScriptBlock {
+     param($dir) Set-Location $dir
+     Get-Content -Raw ".ai-workflow/REVIEW_INPUT.md" -Encoding UTF8 |
+       claude -p --permission-mode plan --tools "Read,Grep,Glob" --disable-slash-commands --strict-mcp-config --no-chrome --exclude-dynamic-system-prompt-sections --no-session-persistence --effort medium |
+       Set-Content ".ai-workflow/CLAUDE_REVIEW.md" -Encoding UTF8
+   } -ArgumentList $PWD.Path
+
+   $codexJob = Start-Job -ScriptBlock {
+     param($dir) Set-Location $dir
+     Get-Content -Raw ".ai-workflow/REVIEW_INPUT.md" -Encoding UTF8 |
+       codex review -c 'mcp_servers={}' -c 'model_reasoning_effort="medium"' --uncommitted - |
+       Set-Content ".ai-workflow/CODEX_REVIEW.md" -Encoding UTF8
+   } -ArgumentList $PWD.Path
+
+   Wait-Job $claudeJob, $codexJob | Out-Null
+   Receive-Job $claudeJob; Receive-Job $codexJob
+   Remove-Job $claudeJob, $codexJob
+   ```
+2. **Convergence Check & Ledger Update**:
+   - If **BOTH** `CLAUDE_REVIEW.md` and `CODEX_REVIEW.md` output
+     `APPROVED_NO_ISSUES` with zero open findings → mark `PROJECT_COMPLETE` in
+     `STATE.md` and deliver the final report!
+   - Otherwise, deduplicate findings into `.ai-workflow/ISSUES_LEDGER.md`.
+3. **Codex Batch Fix & Re-Verify**:
+   Pipe Static-Prefix + `ISSUES_LEDGER.md` + `CLAUDE_REVIEW.md` + `CODEX_REVIEW.md`
+   to `codex exec --full-auto --ephemeral -c 'mcp_servers={}' -c 'model_reasoning_effort="medium"' -o .ai-workflow/CODEX_IMPL_REPORT.md -`,
+   increment `round`, and repeat Step 1.
+
 ---
 
-### Phase 3: Claude + Codex Strict Dual Review & Fix Loop
+## Guardrails
 
-Set `round = 1`, safety cap `MAX_REVIEW_ROUNDS = 6`. Loop continuously without
-pausing to ask the user:
-
-1. **Claude Lead Review (Read-Only)**:
-   ```powershell
-   claude -p --permission-mode plan --no-session-persistence --disallowedTools "Edit,Write,NotebookEdit" "You are the Lead Reviewer (Round k). Read .ai-workflow/CLAUDE_PLAN.md, .ai-workflow/CODEX_IMPL_REPORT.md, and inspect the current git diff (plus specific cited lines if needed). Do NOT edit files. Check strictly for bugs, logic/edge-case/timing/security flaws, spec deviations, missing tests, and valid [P2] nit/clarity issues. Tag findings [P0]/[P1]/[P2] with exact file/line and concrete fix instructions. If and ONLY if completely clean with zero remaining issues, output clearly: APPROVED_NO_ISSUES."
-   ```
-   - Save output to `.ai-workflow/CLAUDE_REVIEW_Rk.md`.
-
-2. **Codex Independent Review (Read-Only, `medium`)**:
-   ```powershell
-   codex review -c 'model_reasoning_effort="medium"' --uncommitted "Dual Review Pass (Round k). Strictly review all uncommitted changes against .ai-workflow/CLAUDE_PLAN.md and .ai-workflow/CONTEXT_AND_PROMPT.md. Flag any bugs, edge cases, regressions, or valid [P2] minor/nit issues tagged [P0]/[P1]/[P2] with file and line. If completely clean with zero remaining issues, output clearly: APPROVED_NO_ISSUES."
-   ```
-   - Save output to `.ai-workflow/CODEX_REVIEW_Rk.md`.
-
-3. **Convergence Check**:
-   - If **BOTH** `.ai-workflow/CLAUDE_REVIEW_Rk.md` and
-     `.ai-workflow/CODEX_REVIEW_Rk.md` report `APPROVED_NO_ISSUES` with zero
-     unresolved findings → mark `PROJECT_COMPLETE` in `.ai-workflow/STATE.md`
-     and deliver the final report!
-
-4. **Codex Fixes All Valid Findings & Re-Verifies (`--full-auto`)**:
-   ```powershell
-   codex exec --full-auto -c 'model_reasoning_effort="medium"' -o .ai-workflow/CODEX_IMPL_REPORT.md "Review .ai-workflow/CLAUDE_REVIEW_Rk.md and .ai-workflow/CODEX_REVIEW_Rk.md. Apply cleanest root-cause fixes for ALL valid [P0]/[P1]/[P2] findings in one cohesive batch (only skip a finding if demonstrably false, and briefly explain why). Re-run all local build/simulation/unit test/lint checks and confirm they pass. Output a concise Markdown delta report."
-   ```
-   - Increment `round = round + 1` and loop back to Step 1 of Phase 3 (stop and
-     report if `round > MAX_REVIEW_ROUNDS`, zero-diff deadlock, or A → B → A
-     oscillation).
-
----
-
-## Guardrails & Fail-Fast Rules
-
-- **Zero user interruptions**: Run Phase 0 → Phase 1 → Phase 2 → Phase 3
-  continuously until both Claude and Codex approve.
-- **Fail-fast on CLI errors**: If `claude` or `codex` fails due to auth,
-  quota/rate limit, or network error, do **NOT** retry in a tight loop and do
-  **NOT** have Gemini edit project files. Save resume state to
-  `.ai-workflow/STATE.md`, report the exact error and progress, and stop.
-- **Final Report**: Summarize (1) Claude's plan highlights, (2) files changed by
-  Codex, (3) Phase 3 dual-review rounds and fixes, and (4) final passing
-  verification outputs.
+- **Zero-touch & fail-fast**: Gemini never touches project source files; on CLI
+  auth/quota/rate-limit failure or `A → B → A` deadlock, save `STATE.md` and
+  report immediately.

@@ -1,6 +1,6 @@
 # AI Review & Multi-Model Orchestration Skills
 
-A collection of custom **Agent Skills** for **Google Antigravity** and **Claude Code** that orchestrate multiple models (**Gemini + Claude + Codex/GPT**) with strict read-only reviewers, clear role boundaries, anti-spam guardrails, and unattended overnight execution support.
+A collection of **11 custom Agent Skills** for **Google Antigravity** and **Claude Code** that orchestrate multiple models (**Gemini + Claude + Codex/GPT**) with adaptive DAG Wave routing, sharded review councils, Static-Prefix KV-cache prompts, zero-bloat CLI flags, and unattended overnight execution support.
 
 ## Workflow Overview
 
@@ -10,16 +10,24 @@ A collection of custom **Agent Skills** for **Google Antigravity** and **Claude 
 
 | Skill | Runs On | Core Workflow | Best Used For |
 |---|---|---|---|
-| [`codex-review`](./antigravity-skills/codex-review/SKILL.md) | **Antigravity** | Runs `codex review` (`medium` effort, read-only) in a hands-off autonomous loop, fixing all valid `[P0]`/`[P1]`/`[P2]` issues until Codex returns `APPROVED_NO_ISSUES`. | Fast, thorough code review & polish with a single Codex reviewer. |
-| [`claude-codex-review`](./antigravity-skills/claude-codex-review/SKILL.md) | **Antigravity** | 3-phase Claude-first pipeline: **Claude** receives the raw command first to write an ultra-detailed `REVIEW_PLAN.md` (with `DO-NOTs`, step-by-step fix plan & Codex prompt) → **Codex** strict review-fix loop until `APPROVED_NO_ISSUES` → **Claude** final sign-off review. | Two-tier deep review before merging PRs, submitting assignments, or releasing. |
-| [`gemini-claude-codex`](./antigravity-skills/gemini-claude-codex/SKILL.md) | **Antigravity** | Tri-model overnight pipeline (`medium` stack: **Gemini 4 Neon** + **Claude Opus 5.5** + **`gpt-6.2-sol`**): **Claude** receives the raw command FIRST to create an ultra-detailed anti-drift `PLAN_PROMPT.md` & `DESIGN_SPEC.md` (read-only); **Codex** scouts the repo to compact `.md` (saving Claude tokens) + reviews 2 rounds/milestone; **Gemini** executes strictly under Claude's orders. Includes [`overnight-runner.ps1`](./antigravity-skills/gemini-claude-codex/scripts/overnight-runner.ps1) for 2-stage ~70% Gemini → ~70% `gpt-6.2-sol` fallback (preserving ~20% buffer). | Full end-to-end unattended/overnight project builds (pair with `/goal`). |
-| [`claude-anti`](./antigravity-skills/claude-anti/SKILL.md) | **Antigravity** | Dual-model Claude-first pipeline (**Claude + Gemini**, no Codex): **Claude** receives the raw command FIRST to write an ultra-detailed anti-drift `PLAN_PROMPT.md` & design draft → **Gemini** summarizes & critiques → **Claude** locks `DESIGN_SPEC.md` → **Gemini** implements & reports `.md` → continuous **Claude review → Gemini rebuttal → Claude final decision → Gemini fix** loop until approved. | Autonomous Claude ↔ Gemini build & debate loop without needing Codex. |
-| [`claude`](./antigravity-skills/claude/SKILL.md) | **Antigravity** | Full 100% delegation to **Claude Code CLI (`claude -p --permission-mode bypassPermissions`)**: Gemini attaches concise conversation context alongside the verbatim raw prompt, never touches or edits any project files, and returns Claude's final output directly. | When you want Claude to handle a task end-to-end from Antigravity with chat context, without Gemini touching the code. |
-| [`codex`](./antigravity-skills/codex/SKILL.md) | **Antigravity** | Dual-model pipeline where **Gemini** acts as Chief Brain & Reviewer (like Claude in `claude-anti`) and **Codex (`codex exec --full-auto`, `medium`)** does the heavy implementation: Gemini drafts spec → Codex critiques read-only → Gemini locks spec → Codex builds & tests → continuous **Gemini review → Codex rebuttal/fix → Gemini sign-off** loop until approved. | Offloading heavy coding & test execution to Codex while Gemini plans, directs, and reviews. |
-| [`claude-codex`](./antigravity-skills/claude-codex/SKILL.md) | **Antigravity** | Zero-touch Gemini orchestrator: **Claude** (read-only) receives context + prompt to analyze & write `CLAUDE_PLAN.md` → **Codex** (`--full-auto`, `medium`) implements & verifies → continuous **Claude + Codex dual review-fix loop** until both return `APPROVED_NO_ISSUES`. | End-to-end Claude analysis + Codex implementation + Claude/Codex dual review without Gemini editing code. |
-| [`max-optimize`](./antigravity-skills/max-optimize/SKILL.md) | **Antigravity** | Relentless 6-dimension **Audit → Deep Analysis → Refactor/Optimize → Non-Regression Ratchet** loop until `PERFECT_CONVERGED`. Supports cascading models (**Model 1** as Chief Brain delegating down to **Model 2 / Model 3**), or runs 100% on the **native base model** when no model is specified. | Pushing critical code, algorithms, or RTL/embedded modules to peak correctness & efficiency. |
-| [`skill-update`](./antigravity-skills/skill-update/SKILL.md) | **Antigravity** | Meta-workflow for adding, editing, renaming, or deleting skills: syncs global folders, updates English `README.md`, `assets/workflows.svg`, `CHAT_CONTEXT.md`, updates Web Profile (`D:\W3bPro5` SVG + `script.js`), and pushes both repos. | Keeping skills, diagrams, docs, and the portfolio web profile 100% in sync automatically. |
-| [`agy-review`](./claude-code-skills/agy-review/SKILL.md) | **Claude Code** | Invokes Antigravity CLI (`agy -p --mode plan`) as a read-only external reviewer for Claude Code with anti-spam and convergence guardrails. | Coding primarily in Claude Code while getting independent review from Antigravity. |
+| [`orchestrator`](./antigravity-skills/orchestrator/SKILL.md) | **Antigravity** | Adaptive master router (`native` / `eco` / `balanced` / `council`): runs pre-flight CLI checks, classifies complexity (**Tier S / M / L**), executes independent **Wave DAG** tasks in parallel (`run_workflow` branches / `--worktree`), and converges via `ISSUES_LEDGER.md`. | Hands-off routing that automatically picks the leanest workflow and model tier for any task. |
+| [`max-optimize`](./antigravity-skills/max-optimize/SKILL.md) | **Antigravity** | 6-dimension perfection loop (**Sharded Cold-Eye Council** via `run_workflow` `parallel()` on multi-module targets → **Delta-Slice** follow-ups → **Monotonic Ratchet**) until `PERFECT_CONVERGED`. Supports cascading `M1 → M2 → M3` models or `100% Native` mode. | Pushing critical codebases, concurrent systems, algorithms, or RTL/embedded designs to zero-defect perfection. |
+| [`gemini-claude-codex`](./antigravity-skills/gemini-claude-codex/SKILL.md) | **Antigravity** | Token-optimized tri-model overnight pipeline (**Gemini 4 Neon** + **0-tool Claude** `--tools ""` + **lean `gpt-6.2-sol`** `-c 'mcp_servers={}' --ephemeral`) with Tier-S Fast-Path, Wave milestones, Static-Prefix KV caching, and [`overnight-runner.ps1`](./antigravity-skills/gemini-claude-codex/scripts/overnight-runner.ps1) v2 (~70% Gemini → ~70% GPT fallback + stall guard). | Full end-to-end unattended/overnight project builds (pair with `/goal`). |
+| [`claude-anti`](./antigravity-skills/claude-anti/SKILL.md) | **Antigravity** | Dual-model **Claude + Gemini** pipeline (no Codex): 0-tool Claude brain (`--tools ""`) + KV-cache-preserving `--exclude-dynamic-system-prompt-sections`, Tier-S Fast-Path, and continuous **Claude review ↔ Gemini rebuttal ↔ Claude ruling** tracked in `ISSUES_LEDGER.md`. | High-precision Claude architecture & review paired with Gemini execution without needing Codex. |
+| [`claude-codex`](./antigravity-skills/claude-codex/SKILL.md) | **Antigravity** | Zero-touch Gemini orchestrator: lean **Claude** locks `CLAUDE_PLAN.md` → **Codex** (`--full-auto --ephemeral`) implements & verifies → **Parallel Phase 3 Dual Review** (`claude` + `codex review` running concurrently, ~50% faster) until both output `APPROVED_NO_ISSUES`. | Claude planning + Codex implementation + parallel Claude/Codex dual review without Gemini touching source files. |
+| [`codex`](./antigravity-skills/codex/SKILL.md) | **Antigravity** | **Gemini** acts as Chief Brain, **Pre-Sliced Context Packer** (`stdin` slicing cuts Codex shell loops by 50%–75%), and Reviewer while **Codex** (`--full-auto --ephemeral`, optional `--worktree` Waves) handles heavy implementation and testing. | Offloading heavy coding & test runs to Codex while Gemini plans, slices context, and reviews. |
+| [`claude`](./antigravity-skills/claude/SKILL.md) | **Antigravity** | 100% delegation to **Claude Code CLI (`claude -p`)** via `stdin` with KV-cache-preserving, zero-bloat flags (`--disable-slash-commands --strict-mcp-config --no-chrome --exclude-dynamic-system-prompt-sections`) and concise chat context relay. | Delegating an entire task directly to Claude with conversation context while keeping Gemini zero-touch. |
+| [`codex-review`](./antigravity-skills/codex-review/SKILL.md) | **Antigravity** | Autonomous zero-nitpick `codex review` loop (`-c 'mcp_servers={}'`, Static-Prefix `stdin` prompts, and append-only `ISSUES_LEDGER.md`) fixing all valid `[P0]`/`[P1]`/`[P2]` issues until `APPROVED_NO_ISSUES`. | Fast, thorough single-model code review & polish with high KV-cache reuse. |
+| [`claude-codex-review`](./antigravity-skills/claude-codex-review/SKILL.md) | **Antigravity** | Dual-reviewer pipeline launching **Claude + Codex in parallel** for the opening council scan, converging through lean Codex rounds + `ISSUES_LEDGER.md`, and closing with a final Claude regression gate. | Two-tier pre-merge / pre-release / pre-submission deep audit. |
+| [`skill-update`](./antigravity-skills/skill-update/SKILL.md) | **Antigravity** | Full-stack maintenance workflow for adding, editing, renaming, or deleting skills: syncs global directories, updates `README.md`, `assets/workflows.svg`, `CHAT_CONTEXT.md`, and Web Profile (`D:\W3bPro5` SVGs + `index.html` + `script.js`), validates XML/JS syntax, and pushes both repos. | Keeping skills, diagrams, global installs, and the portfolio website 100% synchronized. |
+| [`agy-review`](./claude-code-skills/agy-review/SKILL.md) | **Claude Code** | Reverse-direction review inside Claude Code invoking `agy -p --mode plan --disable-slash-commands --json-schema` with closed `stdin`, Static-Prefix ordering, and strict `[P0]`/`[P1]` anti-spam gates. | Coding primarily in Claude Code while getting structured, low-token cross-review from Antigravity. |
+
+## Token-Economy Highlights (v2)
+
+- **Zero-Bloat CLI Flags**: Strips unused built-in/MCP/skill/browser schemas (`claude --tools ""` / `--tools "Read,Grep,Glob"` + `--strict-mcp-config --disable-slash-commands --no-chrome --exclude-dynamic-system-prompt-sections`; `codex --ephemeral -c 'mcp_servers={}'`; `agy --disable-slash-commands --json-schema`).
+- **Static-Prefix KV Caching (75%–90% Input Discount)**: Places invariant role schemas, locked specs, and append-only `ISSUES_LEDGER.md` at the top of `stdin` and puts round deltas at the very bottom so prefix caches never bust at line 1.
+- **Parallel Councils & Subagent Firewall**: Uses `run_workflow` `parallel()` shards (`flash_lite` / `flash` / `inherit`) and parallel PowerShell jobs to halve review latency while keeping the main orchestrator context `< 40k` tokens.
+- **Shell-Edge Log Compression**: Deduplicates raw compiler/test/simulation output to `< 40` summary lines before feeding any model.
 
 ## Directory Structure
 
@@ -30,24 +38,23 @@ ai-review-skills/
 ├── assets/
 │   └── workflows.svg
 ├── antigravity-skills/
-│   ├── codex-review/SKILL.md
-│   ├── claude-codex-review/SKILL.md
+│   ├── orchestrator/SKILL.md
+│   ├── max-optimize/SKILL.md
 │   ├── gemini-claude-codex/
 │   │   ├── SKILL.md
 │   │   └── scripts/overnight-runner.ps1
 │   ├── claude-anti/SKILL.md
-│   ├── claude/SKILL.md
-│   ├── codex/SKILL.md
 │   ├── claude-codex/SKILL.md
-│   ├── max-optimize/SKILL.md
+│   ├── codex/SKILL.md
+│   ├── claude/SKILL.md
+│   ├── codex-review/SKILL.md
+│   ├── claude-codex-review/SKILL.md
 │   └── skill-update/SKILL.md
 └── claude-code-skills/
     └── agy-review/SKILL.md
 ```
 
 ## Quick Install (Windows PowerShell)
-
-Copy the skills into the global skill directories for Antigravity and Claude Code:
 
 ```powershell
 # Install skills for Antigravity
@@ -66,14 +73,15 @@ Copy-Item -Recurse -Force ".\claude-code-skills\*" "$env:USERPROFILE\.claude\ski
 ## Quick Usage
 
 - In **Antigravity**:
-  - *"Run `codex-review` on the current uncommitted changes."*
-  - *"Run `claude-codex-review` against the `main` branch."*
+  - *`/orchestrator <task>`* or *"điều phối tối ưu: `<yêu cầu>`"* (`[optional: native | eco | balanced | council]`)
+  - *"Run `max-optimize` `[optional: claude codex gemini]` on `<target>`"* (or *"chạy tối ưu tuyệt đối `<target>`"*)
   - *`/goal run gemini-claude-codex to build: <project description>`*
   - *`/goal run claude-anti to build: <project description>`*
-  - *"Call `claude`: `<your exact task for Claude>`"* (or *"gọi claude `<yêu cầu>`"*)
-  - *"Run `codex` to build: `<project/task description>`"* (or *"gọi codex `<yêu cầu>`"*)
   - *"Run `claude-codex` to build: `<project/task description>`"* (or *"gọi claude codex `<yêu cầu>`"*)
-  - *"Run `max-optimize` `[optional: claude codex gemini]` on `<target>`"* (or *"chạy tối ưu tuyệt đối `<target>`"*)
+  - *"Run `codex` to build: `<project/task description>`"* (or *"gọi codex `<yêu cầu>`"*)
+  - *"Call `claude`: `<your exact task for Claude>`"* (or *"gọi claude `<yêu cầu>`"*)
+  - *"Run `codex-review` on the current uncommitted changes."*
+  - *"Run `claude-codex-review` against the `main` branch."*
   - *"Run `skill-update` to `<add/edit/rename/delete a skill>`"*
 - In **Claude Code**:
   - `/agy-review` or *"run `agy-review` and auto-fix the findings"*
