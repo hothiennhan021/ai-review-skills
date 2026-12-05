@@ -18,7 +18,7 @@ Engine: `$af = "$env:USERPROFILE\.gemini\config\ai-flow.ps1"` (fallback `"D:\ai-
 
 ## 2. Autonomous Workflow
 1. **Phase 0 (Context & Map)**: Run `& $af -Action init` and `map -Targets <files>` (`REPO_MAP.md` + `TARGET_SLICE.md`; `ask-codex -Mode readonly -Effort low` scout only if `> 3` files have hidden cross-module dataflow). Write `.ai-workflow/CONTEXT_AND_PROMPT.md` (`## Conversation Context` + `## User Request (Verbatim)`).
-2. **Phase 1 (Grounded 1-Call Plan)**: Pack `[Planner Rules] + [CONTEXT_AND_PROMPT.md] + [REPO_MAP.md + TARGET_SLICE.md]` → `& $af -Action ask-claude -Profile brain -InFile .ai-workflow/PLAN_IN.md -OutFile .ai-workflow/CLAUDE_PLAN.md` (`-Profile review` only if `> 5` coupled files need extra reads).
+2. **Phase 1 (Grounded 1-Call Plan)**: Pack `[Planner Rules: exact files, interfaces/contracts, edge cases, explicit DO-NOTs, ordered steps, verification commands] + [CONTEXT_AND_PROMPT.md] + [REPO_MAP.md + TARGET_SLICE.md]` → `& $af -Action ask-claude -Profile brain|review -InFile .ai-workflow/PLAN_IN.md -OutFile .ai-workflow/CLAUDE_PLAN.md` (`-Profile brain` when `truncated=False`, else `-Profile review`).
 3. **Phase 2 (Pre-Sliced Codex Build)**: Pack `[CLAUDE_PLAN.md] + [CONTEXT_AND_PROMPT.md] + [REPO_MAP.md + TARGET_SLICE.md]` (eliminates 15+ exploratory shell turns) → `& $af -Action ask-codex -Mode write -Effort medium -InFile .ai-workflow/IMPL_IN.md -OutFile .ai-workflow/CODEX_IMPL_REPORT.md`.
 4. **Phase 3 (Parallel Dual Review, `MAX_ROUNDS = 6`)**:
    - Run `slice-diff -Round $r` (`-FullCumulative` on final check) and `pack -Header "<Reviewer Rules: APPROVED_NO_ISSUES or JSONL {id,s,f,w,x}>" -SpecFile .ai-workflow/CLAUDE_PLAN.md -TailFile .ai-workflow/DIFF_SLICE.md -OutFile .ai-workflow/REVIEW_IN.md`.

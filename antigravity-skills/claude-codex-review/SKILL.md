@@ -24,6 +24,6 @@ Engine: `$af = "$env:USERPROFILE\.gemini\config\ai-flow.ps1"` (fallback `"D:\ai-
    - Deduplicate valid `[P0]`–`[P2]` items (`ledger-append`), batch-fix, and run `& $af -Action verify -CommandLine "<cmd>"`.
    - **Fast `[P2]`-Only Collapse**: If Phase 1 found **only `[P2]` nits** and fix diff `<= 15` lines, run **1 `low`-effort check** (`slice-diff -FullCumulative` → `ask-codex -Mode readonly -Effort low`) and finish!
 2. **Phase 2 (Codex Loop, `r = 2..8`)**: `slice-diff -Round $r` + `pack` → `ask-codex -Mode readonly`. Exit to Phase 3 on `APPROVED_NO_ISSUES`; else `ledger-append` (`FIXED`/`REJECTED`), batch-fix, and `-Action verify`.
-3. **Phase 3 (Claude Sign-Off)**: `slice-diff -FullCumulative` + `pack` → `ask-claude -Profile brain` (`-Profile review` only if diff overflows `stdin`). Apply at most 1 final local fix + `verify` (fail-fast on quota/auth error or `A → B → A`).
+3. **Phase 3 (Claude Sign-Off)**: `slice-diff -FullCumulative` + `pack` → `ask-claude -Profile brain|review` (`-Profile brain` when diff + callers are self-contained, `-Profile review` whenever surrounding file lines outside `-U5` hunks need verification). Apply at most 1 final local fix + `verify` (fail-fast on quota/auth error or `A → B → A`).
 
 **Report**: Phase 1 Council findings, Phase 2 rounds, Phase 3 sign-off, rejections, and passing checks.

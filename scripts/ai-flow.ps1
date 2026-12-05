@@ -463,13 +463,22 @@ switch ($Action) {
     }
     Write-Utf8NoBom ".ai-workflow\REPO_MAP.md" $sb.ToString()
 
+    $anyTruncated = $false
     if ($Targets -and @($Targets).Count -gt 0) {
       $tsb = [System.Text.StringBuilder]::new()
       [void]$tsb.AppendLine("# Target Code Slice")
-      $budget = 250
+      $budget = 600
       foreach ($t in $Targets) {
-        if ($budget -le 0) { break }
-        $tp = Resolve-FullPath $t
+        if ($budget -le 0) { $anyTruncated = $true; break }
+        $rawTarget = $t
+        $startLine = 1
+        $endLineReq = 0
+        if ($rawTarget -match '^(.*?):(\d+)(?:-(\d+))?$' -and $Matches[1].Length -gt 1) {
+          $rawTarget = $Matches[1]
+          $startLine = [Math]::Max(1, [int]$Matches[2])
+          if ($Matches[3]) { $endLineReq = [int]$Matches[3] }
+        }
+        $tp = Resolve-FullPath $rawTarget
         if ([string]::IsNullOrWhiteSpace($tp) -or -not (Test-Path -LiteralPath $tp)) { continue }
         $itemObj = Get-Item -LiteralPath $tp -Force
         if (-not $itemObj.PSIsContainer) {
@@ -478,19 +487,27 @@ switch ($Action) {
           } else { $itemObj.Name }
           if ($itemObj.Name -eq ".env" -or ($itemObj.Name -like ".env.*" -and $itemObj.Name -notmatch '(?i)\.(example|sample|template|dist|schema)$') -or $itemObj.Name -match '(?i)\.(?:pem|key|pfx|p12)$') { continue }
           $lines = [System.IO.File]::ReadAllLines($tp, $u8)
-          $take = [Math]::Min($lines.Length, [Math]::Min(90, $budget))
-          [void]$tsb.AppendLine("`n### $rel (1..$take of $($lines.Length))")
+          $sIdx = [Math]::Min([Math]::Max(0, $startLine - 1), [Math]::Max(0, $lines.Length - 1))
+          $maxAvail = $lines.Length - $sIdx
+          $reqCount = if ($endLineReq -ge $startLine) { [Math]::Min($maxAvail, ($endLineReq - $startLine + 1)) } else { [Math]::Min($maxAvail, 250) }
+          $take = [Math]::Min($reqCount, $budget)
+          $eLine = $sIdx + $take
+          if ($sIdx -gt 0 -or $eLine -lt $lines.Length) { $anyTruncated = $true }
+          [void]$tsb.AppendLine("`n### $rel ($($sIdx + 1)..$eLine of $($lines.Length))")
           [void]$tsb.AppendLine('```')
-          for ($idx = 0; $idx -lt $take; $idx++) {
+          for ($idx = $sIdx; $idx -lt $eLine; $idx++) {
             [void]$tsb.AppendLine("$($idx + 1): $(Redact-Secrets $lines[$idx])")
           }
           [void]$tsb.AppendLine('```')
+          if ($eLine -lt $lines.Length) {
+            [void]$tsb.AppendLine("[TRUNCATED AT LINE $eLine OF $($lines.Length) -- use -Profile review (Read,Grep,Glob) or -Targets '${rel}:$($eLine + 1)-$($lines.Length)' if remaining lines are needed]")
+          }
           $budget -= $take
         }
       }
       Write-Utf8NoBom ".ai-workflow\TARGET_SLICE.md" $tsb.ToString()
     }
-    Write-Output "MAP_OK files=$($allItems.Count)"
+    Write-Output "MAP_OK files=$($allItems.Count) truncated=$anyTruncated"
   }
 
   "slice-diff" {
