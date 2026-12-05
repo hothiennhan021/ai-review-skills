@@ -1,88 +1,29 @@
 ---
 name: skill-update
 description: >-
-  End-to-end maintenance workflow for creating, editing, renaming, or deleting
-  custom Agent Skills in `D:\ai-review-skills`. Automatically applies the skill
-  change, syncs global Antigravity/Claude Code/Agents skill folders, updates
-  `README.md` (English), `assets/workflows.svg`, and deduplicated
-  `CHAT_CONTEXT.md`, updates the Web Profile (`D:\W3bPro5` — per-skill SVG,
-  `index.html` count chip, and `script.js`), validates XML/JS syntax, and
-  commits & pushes both repositories with English commit messages. Use when the
-  user asks for `skill-update`, "cập nhật skill", "thêm skill", "sửa skill",
-  "đổi tên skill", or "xóa skill".
+  End-to-end maintenance workflow for skills in `D:\ai-review-skills` +
+  non-destructive global sync + `D:\W3bPro5` showcase + git push. Use for
+  `skill-update`, "cập nhật skill", "thêm skill", "sửa skill", "đổi tên skill",
+  "xóa skill"; not general code builds.
 ---
 
-# Skill Update & Full-Stack Sync v2 (`skill-update`)
+# Skill Update & Full-Stack Sync v3 (`skill-update`)
 
-Automate the full lifecycle whenever adding, editing, renaming, or deleting a
-skill so local installations, `D:\ai-review-skills`, workflow SVGs, and the Web
-Profile (`D:\W3bPro5`) stay 100% synchronized in one clean pass.
+## 1. Canonical Paths
+- **Skills Repo (`D:\ai-review-skills`)**: `scripts\ai-flow.ps1` (synced to `%USERPROFILE%\.gemini\config\ai-flow.ps1` outside `skills\`), `antigravity-skills\<name>\SKILL.md`, `claude-code-skills\<name>\SKILL.md`, `README.md` (English), `CHAT_CONTEXT.md` (1-to-1 rows), `assets\workflows.svg`.
+- **Global Skills (Non-Destructive)**: `%USERPROFILE%\.gemini\config\skills\`, `%USERPROFILE%\.claude\skills\`, `%USERPROFILE%\.agents\skills\`.
+- **Web Profile (`D:\W3bPro5`)**: `assets\skill-<name>.svg` (`940×132` / `940×232`), `index.html` (`<N> skills` chip), `script.js` (`skillKeys`, `skillMeta`, `projectsData["ai-review-skills"]`).
 
-## Canonical Paths
-
-- **Skills Repository**: `D:\ai-review-skills` (`origin/main`)
-  - Antigravity skills: `D:\ai-review-skills\antigravity-skills\<skill-name>\SKILL.md`
-  - Claude Code skills: `D:\ai-review-skills\claude-code-skills\<skill-name>\SKILL.md`
-  - Overview diagram: `D:\ai-review-skills\assets\workflows.svg`
-  - Documentation: `D:\ai-review-skills\README.md` (English), `D:\ai-review-skills\CHAT_CONTEXT.md`
-- **Global Installed Skills (Windows)**:
-  - Antigravity: `%USERPROFILE%\.gemini\config\skills\`
-  - Claude Code: `%USERPROFILE%\.claude\skills\` (and `%USERPROFILE%\.agents\skills\` if present)
-- **Web Profile Repository**: `D:\W3bPro5` (`hothiennhan021.github.io`, `origin/main`)
-  - Per-skill SVGs: `D:\W3bPro5\assets\skill-<skill-name>.svg`
-  - Skill count chip: `D:\W3bPro5\index.html` (`<span class="spec-chip"><N> skills</span>`)
-  - Skill registry & i18n copy: `D:\W3bPro5\script.js` (`skillKeys`, `skillMeta`, `projectsData["ai-review-skills"]`)
-
----
-
-## Mandatory 5-Step Workflow
-
-Execute all 5 steps continuously without pausing (batch independent file reads,
-copies, and validation checks in parallel):
-
-### Step 1: Apply the Skill Change in `D:\ai-review-skills`
-- **Add / Edit**: Write or update `SKILL.md` under `antigravity-skills/<name>/`
-  or `claude-code-skills/<name>/` with valid YAML frontmatter (`name`,
-  `description` including EN/VI trigger phrases) and Windows PowerShell 5.1-safe
-  `stdin` CLI invocations.
-- **Rename / Delete**: Remove obsolete skill folders cleanly so zero dead copies
-  remain.
-
-### Step 2: Sync Global Skill Directories
-- Copy updated Antigravity skill folders into `%USERPROFILE%\.gemini\config\skills\`
-  and Claude Code skill folders into `%USERPROFILE%\.claude\skills\` (plus
-  `%USERPROFILE%\.agents\skills\` when present).
-- On rename or delete, remove obsolete folders from global directories as well.
-
-### Step 3: Update `D:\ai-review-skills` Docs & Overview SVG
-1. **`README.md` (English only)**: Update `Available Skills`, `Directory
-   Structure`, and `Quick Usage`.
-2. **`assets/workflows.svg` (GitHub-safe pure SVG)**: Never use `<script>` or
-   `<foreignObject>`; use `#0B1120` canvas, `#111827` cards, `#1E293B` steps, and
-   reusable `#icon-claude` / `#icon-gemini` / `#icon-codex` defs; update outer
-   `viewBox`, `height`, and background `<rect>` height so nothing clips.
-3. **`CHAT_CONTEXT.md`**: Ensure **exact 1-to-1 rows** in the skill table (zero
-   duplicate or stale rows).
-
-### Step 4: Update Web Profile (`D:\W3bPro5`) & Validate Syntax
-1. **Per-skill SVG (`D:\W3bPro5\assets\skill-<name>.svg`)**: Create/update/delete
-   `940px`-wide dark-slate pure SVG (`940×132` single-row or `940×232` two-row).
-2. **`D:\W3bPro5\index.html` & `script.js`**: Update `<N> skills` chip in
-   `index.html`, `skillKeys` / `skillMeta` height rule, and EN/VI summaries in
-   `projectsData["ai-review-skills"]`.
-3. **Mandatory Local Validation**: Parse every modified `.svg` with XML parser
-   and run `node --check "D:\W3bPro5\script.js"` before committing.
-
-### Step 5: Commit & Push Both Repositories
-Unless the user explicitly asks to keep changes local, commit and push both
-repositories with concise English commit messages (using `;` + `$LASTEXITCODE`
-checks in PowerShell 5.1 — never `&&`):
-```powershell
-git -C "D:\ai-review-skills" add -A
-git -C "D:\ai-review-skills" commit -m "<Concise English summary>"
-if ($LASTEXITCODE -eq 0) { git -C "D:\ai-review-skills" push origin main }
-
-git -C "D:\W3bPro5" add -A
-git -C "D:\W3bPro5" commit -m "<Concise English summary>"
-if ($LASTEXITCODE -eq 0) { git -C "D:\W3bPro5" push origin main }
-```
+## 2. Mandatory 5-Step Workflow
+1. **Edit Skill(s)**: Author `SKILL.md` with compact 3-part YAML `description` (role split + verbatim EN/VI triggers + negative boundary) and PS 5.1-safe `ai-flow.ps1` + standalone CLI fallbacks. On rename/delete, delete old repo folder and pass `-Remove <oldName>` in Step 4.
+2. **Update Repo Docs & SVG**: Refresh `README.md` (English), `CHAT_CONTEXT.md` (exact 1-to-1 rows), and pure SVG `assets/workflows.svg` (no `<script>`/`<foreignObject>`, `#0B1120`/`#111827`/`#1E293B` palette, exact outer `viewBox`/`height`).
+3. **Update Web Profile**: Sync `assets\skill-<name>.svg`, `index.html` count chip, and `script.js` EN/VI copy.
+4. **Non-Destructive Sync & Validation** (preserves unrelated global skills like `humanizer`/`stop-slop`, checks YAML frontmatters, 1-to-1 `CHAT_CONTEXT.md` rows, XML validity on all SVGs, and `node --check script.js`):
+   ```powershell
+   & "D:\ai-review-skills\scripts\ai-flow.ps1" -Action sync-skills -SkillsRepo "D:\ai-review-skills" -WebRepo "D:\W3bPro5" [-Remove "<old-name>"]
+   ```
+5. **Commit & Push Both Repos** (unless local-only requested; never use `&&` in PS 5.1):
+   ```powershell
+   git -C "D:\ai-review-skills" add -A; git -C "D:\ai-review-skills" commit -m "<English summary>"; if ($LASTEXITCODE -eq 0) { git -C "D:\ai-review-skills" push origin main }
+   git -C "D:\W3bPro5" add -A; git -C "D:\W3bPro5" commit -m "<English summary>"; if ($LASTEXITCODE -eq 0) { git -C "D:\W3bPro5" push origin main }
+   ```

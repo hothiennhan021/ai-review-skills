@@ -1,65 +1,44 @@
 ---
 name: claude
 description: >-
-  Delegate a task 100% to Claude Code CLI (`claude -p`) for end-to-end
-  autonomous execution with zero-bloat KV-cache-friendly flags. Gemini acts
-  strictly as a zero-touch relay: attaches concise factual conversation context
-  alongside the user's verbatim prompt via `stdin`, strips unused system/MCP
-  overhead, never edits project files, and returns Claude's output directly. Use
-  whenever the user asks for `claude`, "gọi claude", "nhờ claude", "call claude",
-  or "gọi claude làm hoàn toàn".
+  Zero-touch 100% delegation to Claude Code CLI (`claude -p`; Gemini relays
+  context only and never touches project files). Use for `claude`, "gọi claude",
+  "nhờ claude", "call claude", "gọi claude làm hoàn toàn"; not `claude-anti` or
+  `claude-codex`.
 ---
 
-# Claude v2 — Lean Zero-Touch End-to-End Delegation (`claude`)
+# Claude v3 — Zero-Touch Delegation (`claude`)
 
-Hand off the **entire task** to **Claude Code CLI (`claude -p`)** with relevant
-Antigravity conversation context and **KV-cache-preserving, zero-bloat flags** so
-Claude executes end-to-end without wasting tokens on unused system/MCP schemas.
+## 1. Strict Zero-Touch Rules
+- **Never touch `$ProjectDir`**: Do NOT edit/create/delete any file or `.ai-workflow/` inside `$ProjectDir`; stage temp I/O strictly in `$env:TEMP` and delete in `finally`.
+- **Verbatim Relay**: Prepend `< 60` lines of factual `## Conversation Context` before `<USER_RAW_PROMPT_VERBATIM>` unaltered.
+- **No Silent Fallback**: On CLI auth/quota/exit error, never retry in a loop and never implement as Gemini — report the exact error and stop.
 
-## Strict Zero-Touch Rule for Gemini (Non-Negotiable)
-
-- **Gemini MUST NOT edit, create, or delete any project files** (before, during,
-  or after calling Claude).
-- **Gemini MUST NOT alter or rewrite the user's request** — include the exact
-  raw prompt verbatim.
-- **Gemini MUST attach concise factual context** (`< 80` lines) from the current
-  conversation when relevant (prior decisions, exact file paths, condensed error
-  excerpts — never dump multi-hundred-line raw logs).
-- **Gemini MUST NOT fall back to doing the task itself** if `claude` fails.
-
-## Invocation Command (Windows PowerShell 5.1 — Token-Lean & Escape-Safe)
-
-Place static context before the request via single-quoted here-string `@'...'@`
-piped to `claude -p`, using `--exclude-dynamic-system-prompt-sections` (preserves
-Anthropic's 90% KV cache across multi-turn internal edits), `--disable-slash-commands`,
-`--no-chrome`, and `--strict-mcp-config` (omit `--strict-mcp-config` ONLY when
-the user's prompt explicitly asks Claude to use an external MCP server):
-
+## 2. Invocation (Windows PowerShell 5.1 — UTF-8 No-BOM & 90% KV Cache)
 ```powershell
-$prompt = @'
+$u8 = [System.Text.UTF8Encoding]::new($false)
+$tmpIn = Join-Path $env:TEMP "claude-in-$PID.md"
+$payload = @'
 ## Conversation Context (from Antigravity)
-<Concise factual summary of relevant prior chat context, files, or errors — or "None (fresh task).">
+<Concise factual summary of prior decisions, paths, or errors — or "None (fresh task).">
 
 ## User Request (Verbatim)
 <USER_RAW_PROMPT_VERBATIM>
 '@
-$prompt | claude -p --permission-mode bypassPermissions --disable-slash-commands --strict-mcp-config --no-chrome --exclude-dynamic-system-prompt-sections --no-session-persistence --effort medium
+try {
+  [System.IO.File]::WriteAllText($tmpIn, $payload, $u8)
+  $af = if (Test-Path -LiteralPath "$env:USERPROFILE\.gemini\config\ai-flow.ps1") { "$env:USERPROFILE\.gemini\config\ai-flow.ps1" } else { "D:\ai-review-skills\scripts\ai-flow.ps1" }
+  if (Test-Path -LiteralPath $af) {
+    & $af -Action ask-claude -Profile write -ZeroTouchTemp -Effort medium -InFile $tmpIn
+  } else {
+    $o = Join-Path $env:TEMP "claude-out-$PID.md"; $e = Join-Path $env:TEMP "claude-err-$PID.log"
+    cmd /d /s /c "`"claude.exe`" -p --permission-mode bypassPermissions --disable-slash-commands --strict-mcp-config --no-chrome --exclude-dynamic-system-prompt-sections --no-session-persistence --effort medium < `"$tmpIn`" > `"$o`" 2> `"$e`""
+    if ($LASTEXITCODE -ne 0) { throw [System.IO.File]::ReadAllText($e, $u8) }
+    [System.IO.File]::ReadAllText($o, $u8)
+    Remove-Item -LiteralPath $o, $e -Force -ErrorAction SilentlyContinue
+  }
+} finally {
+  Remove-Item -LiteralPath $tmpIn -Force -ErrorAction SilentlyContinue
+}
 ```
-
-### Adaptive Effort & Optional Flags
-- **Effort scaling (`--effort`)**: Use `low` for trivial mechanical edits/docs,
-  `medium` (default) for standard coding/debugging, or `high` when the user
-  requests deep architectural/concurrency root-cause work.
-- **Keep session history** (for later `claude --resume`): omit
-  `--no-session-persistence` only if requested.
-- **Restricted permissions**: replace `bypassPermissions` with `acceptEdits`,
-  `auto`, or `plan` only if the user explicitly requests restricted execution.
-
-## Guardrails
-
-1. **Single-shot delegation**: Run to completion (allow background execution for
-   long builds/tests; do not kill early).
-2. **Fail-fast**: On missing binary, auth error, quota/rate limit, or non-zero
-   exit, do **NOT** retry in a tight loop and do **NOT** edit files as Gemini —
-   report the exact error and stop.
-3. **Final Relay**: Return Claude's final response directly to the user.
+- **Flags**: `-Effort low|medium|high`; add `-AllowMcp` ONLY if the user explicitly requests MCP tools; add `-KeepSession` ONLY if `--resume` is requested. Return Claude's output directly.

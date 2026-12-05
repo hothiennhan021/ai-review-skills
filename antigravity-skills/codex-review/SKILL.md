@@ -1,85 +1,31 @@
 ---
 name: codex-review
 description: >-
-  Run a fully autonomous, token-optimized strict code review and fix loop using
-  `codex review` strictly as a read-only reviewer. Uses MCP-stripped `-c
-  'mcp_servers={}'`, Static-Prefix `stdin` prompts (`-`) for 75%-90% KV-cache
-  reuse, append-only `ISSUES_LEDGER.md` to eliminate repeated false positives,
-  and compressed local checks until `APPROVED_NO_ISSUES`. Use when the user asks
-  to run Codex review, `codex-review`, or auto-review and fix changes with Codex.
+  Read-only code review & fix loop: lean plugin-stripped Codex CLI reviews while
+  Antigravity fixes and verifies to `APPROVED_NO_ISSUES`. Use for Codex review,
+  `codex-review`, or auto-review and fix changes with Codex; not feature builds
+  (`codex`).
 ---
 
-# Codex Strict Review & Fix Loop v2 (`codex-review`)
+# Codex Strict Review & Fix Loop v3 (`codex-review`)
 
-Use `codex review` strictly as a **lean, read-only reviewer** while you
-(Antigravity) own root-cause analysis, batch fixes, and compressed local
-verification until Codex outputs **`APPROVED_NO_ISSUES`**.
+Engine: `$af = "$env:USERPROFILE\.gemini\config\ai-flow.ps1"` (fallback `"D:\ai-review-skills\scripts\ai-flow.ps1"`).
 
-## Core Behavior & Token Optimizations
+## 1. Core Mechanics (`MAX_ROUNDS = 8`)
+- **Lean `exec -s read-only` + `slice-diff`**: Avoids `codex review <scope> [PROMPT]` CLI flag conflicts, strips global MCPs + 10 Desktop plugins (`-3k..8k` cold tokens/call), tracks untracked files via `< 40 ms` secret-safe snapshots, and slices inter-round deltas + 1-hop callers on `r >= 2`.
+- **Static-Prefix + EOF Ledger**: Append status strictly at EOF of `.ai-workflow/ISSUES_LEDGER.md` (`-Action ledger-append`) for 75%–90% KV-cache hits. Fix all valid `[P0]`–`[P2]` issues hands-free; drop `-Effort` to `low` after `[P2]`-only fixes.
 
-- **Hands-off zero-nitpick bar**: Fix **all valid `[P0]`, `[P1]`, and `[P2]`
-  findings** without pausing to ask the user until `APPROVED_NO_ISSUES`
-  (`MAX_ROUNDS = 8` safety circuit-breaker).
-- **Zero MCP overhead**: Always pass `-c 'mcp_servers={}'` so Codex skips
-  starting/injecting external MCP tool schemas during local code review.
-- **Static-Prefix First via `stdin` (`-`)**: Never put `"Follow-up review (Round
-  N)"` at line 1 (which invalidates prefix KV-cache at token #5). Always pipe
-  invariant review rules first, followed by append-only `ISSUES_LEDGER.md`, and
-  place the Round `k` delta summary at the very end!
-- **Dynamic effort**: Default `-c 'model_reasoning_effort="medium"'`; drop to
-  `"low"` on a final verification round when the prior round fixed only minor
-  `[P2]` nits.
+## 2. Autonomous Workflow
+1. **Step 0 (Scope)**: Run `& $af -Action init`. `slice-diff` auto-detects dirty uncommitted changes, `-Base <branch>`, `-Commit <sha>` (ancestor-safe), or ahead-of-default commits (stop immediately if `(no changes)`).
+2. **Step 1 (Slice, Pack & Review)**:
+   ```powershell
+   & $af -Action slice-diff -Round $r [-Base $b] [-Commit $c] [-FullCumulative:$isFinalCheck]
+   $hdr = 'Strict read-only review. Check logic, edge cases, concurrency, security, regressions, and valid P2 nits. Respect FIXED/REJECTED ledger items. Emit ONLY APPROVED_NO_ISSUES, or 1-line JSONL: {"id":"F-01","s":"P0","f":"path:line","w":"trace","x":"fix"}.'
+   & $af -Action pack -Header $hdr -TailFile .ai-workflow/DIFF_SLICE.md -OutFile .ai-workflow/REVIEW_IN.md
+   & $af -Action ask-codex -Mode readonly -Effort medium -InFile .ai-workflow/REVIEW_IN.md -OutFile .ai-workflow/CODEX_OUT.md
+   ```
+   *(PS 5.1 fallback: `cmd --% /d /s /c ""codex.exe" exec -s read-only --ephemeral -c "mcp_servers={}" -c "plugins={}" -c "notify=[]" --disable plugins --disable apps --disable browser_use --disable computer_use --disable image_generation -c "model_reasoning_effort='medium'" -o .ai-workflow/CODEX_OUT.md - < .ai-workflow/REVIEW_IN.md > log.txt 2> err.log"`)*.
+3. **Step 2 (Convergence Gate)**: On `APPROVED_NO_ISSUES`, if `r >= 2` used an inter-round delta (`cumLines > 300`), run 1 final `low`-effort check with `-FullCumulative`; else finish!
+4. **Step 3 (Triage, Fix & Verify)**: Inspect real surrounding lines, `ledger-append` `FIXED(R$r)` or `REJECTED(1-line proof)`, apply batch fixes, and run `& $af -Action verify -CommandLine "<cmd>"` before looping (fail-fast on `r >= 8`, zero-diff deadlock, `A → B → A`, or quota/auth error).
 
-## Scope Auto-Detection
-
-1. Non-empty `git status --porcelain` → `--uncommitted` (ensure `.ai-workflow/`
-   is in `.git/info/exclude` so ledger files never pollute `--uncommitted`).
-2. User specifies branch → `--base <BRANCH>`.
-3. User specifies commit → `--commit <SHA>`.
-4. Clean working tree → if `HEAD` is ahead of `main`/`master`, use `--base <default-branch>`;
-   if diff is empty, stop immediately without calling `codex`.
-
-## End-to-End Autonomous Workflow
-
-### Step 0: Pre-Flight
-Confirm git repo, non-empty diff, exclude `.ai-workflow/` in `.git/info/exclude`,
-and initialize `.ai-workflow/ISSUES_LEDGER.md` (`round = 1`).
-
-### Step 1: Run Lean `codex review` via `stdin` (`Static-Prefix First`)
-
-```powershell
-$reviewPrompt = @'
-Perform a strict, read-only code review of the target diff.
-Check for bugs, logic/edge-case/concurrency/security flaws, regressions, AND valid minor/nit issues (warnings, dead code, naming).
-Tag every new finding as [P0], [P1], or [P2] with exact file path, line, and concise fix guidance.
-Respect verified entries in the Issues Ledger below (do NOT re-raise REJECTED items with valid proof).
-Output ONLY concise findings, or if and ONLY if zero P0/P1/P2 issues remain, output clearly: APPROVED_NO_ISSUES.
-
-## Issues Ledger (Append-Only)
-<Contents of .ai-workflow/ISSUES_LEDGER.md, or "None (Round 1).">
-
-## Current Round Delta
-Round <k>: <"Initial pass." or 1-line summary of fixes applied in Round k-1>
-'@
-$reviewPrompt | codex review -c 'mcp_servers={}' -c 'model_reasoning_effort="medium"' <SCOPE_FLAGS> -
-```
-
-### Step 2: Convergence Gate
-If Codex outputs **`APPROVED_NO_ISSUES`** with zero open findings → proceed to
-**Final Report**.
-
-### Step 3: Root-Cause Triage, Batch Fix & Compressed Verification
-1. Inspect real surrounding code for every finding; record each in
-   `.ai-workflow/ISSUES_LEDGER.md` as `FIXED(Rk)` or `REJECTED(1-line code/test proof)`.
-2. Apply all accepted fixes in one cohesive batch.
-3. Run fast local verification (build/sim/unit tests/typecheck/lint) with shell
-   log compression (`< 40` deduplicated lines); fix any local failure before
-   re-calling `codex review`.
-4. Stop early only on `round >= MAX_ROUNDS`, zero-diff deadlock, `A → B → A`
-   oscillation, or CLI auth/quota/rate-limit error; otherwise increment `round`
-   and loop immediately to **Step 1**.
-
-## Final Report Format
-1. **Final Status** (`APPROVED_NO_ISSUES after k rounds` or circuit-breaker reason).
-2. **Round-by-Round Summary** & **Rejected False Positives** (from `ISSUES_LEDGER.md`).
-3. **Final Verification** (commands run and passing metrics).
+**Report**: (1) Status & rounds, (2) Per-round fixes & rejected items, (3) Verification metrics.

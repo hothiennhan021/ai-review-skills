@@ -1,84 +1,28 @@
 ---
 name: codex
 description: >-
-  Run a fully autonomous, token-optimized dual-model pipeline on Antigravity
-  where Gemini acts as Chief Brain, Context Slicer, and Reviewer while Codex CLI
-  (`codex exec --full-auto --ephemeral`) does the heavy coding and verification.
-  Pre-slices target code via `stdin` (slashing Codex exploratory shell turns by
-  50%-75%), strips unused MCP servers (`-c 'mcp_servers={}'`), supports parallel
-  `--worktree` Wave builds, and tracks findings in `ISSUES_LEDGER.md`. Use when
-  the user asks for `codex`, "gọi codex", "nhờ codex làm", or "codex làm chính".
+  Dual-model build pipeline: Gemini designs, pre-slices context & reviews while
+  Codex CLI implements and verifies (zero Gemini code edits). Use for `codex`,
+  "gọi codex", "nhờ codex làm", "codex làm chính"; not review-only
+  (`codex-review`).
 ---
 
-# Gemini ↔ Codex (`codex`) v2 — Pre-Sliced & Wave-Capable Pipeline
+# Gemini ↔ Codex v3 (`codex`)
 
-Orchestrate an end-to-end build where **Gemini (Antigravity — YOU)** owns
-architecture, **Pre-Sliced Context Packing**, and final review while **Codex CLI
-(`codex exec`)** handles all source edits and verification at minimal token cost.
+Engine: `$af = "$env:USERPROFILE\.gemini\config\ai-flow.ps1"` (fallback `"D:\ai-review-skills\scripts\ai-flow.ps1"`). **Gemini NEVER edits project source files.**
 
-## Strict Role Boundaries & Lean Codex Bindings
+## 1. Roles & Lean Codex Bindings
+- **Gemini (YOU)**: Chief Brain, `0`-token Context Slicer (`map -Targets` cuts Codex shell turns by 50%–75%), and Final Reviewer.
+- **Codex (`ask-codex`)**: Plugin/MCP-stripped worker (`-Mode write`) & sanity critic (`-Mode readonly`).
+- *(PS 5.1 fallback: `cmd --% /d /s /c ""codex.exe" exec -s workspace-write -c "approval_policy='never'" --ephemeral -c "mcp_servers={}" -c "plugins={}" -c "notify=[]" --disable plugins --disable apps --disable browser_use --disable computer_use --disable image_generation -c "model_reasoning_effort='medium'" -o .ai-workflow/CODEX_REPORT.md - < in.md > log.txt 2> err.log"` — never use removed `--full-auto`)*.
 
-1. **Gemini (YOU) — CHIEF BRAIN, CONTEXT SLICER & FINAL REVIEWER**
-   - Writes only `.ai-workflow/*.md` (`REQUIREMENTS.md`, `DESIGN_SPEC.md`,
-     `CONTEXT_SLICE.md`, `ISSUES_LEDGER.md`, `FIX_PLAN.md`, `STATE.md`); never
-     edits project source files directly.
-   - **Pre-Slice Rule (Cuts Codex Shell Loops by 50%–75%)**: Before calling
-     `codex exec`, bundle relevant directory paths, public interfaces, and target
-     file slices into `.ai-workflow/CONTEXT_SLICE.md` and pipe via `stdin` (`-`)
-     so Codex does not burn 15+ turns running exploratory shell searches.
-2. **Codex (`codex exec`) — LEAN PRIMARY WORKER (`--ephemeral -c 'mcp_servers={}'`)**
-   - **Design Critique / Rebuttal (`read-only`, `low` or `medium`)**:
-     ```powershell
-     $prompt | codex exec -s read-only --ephemeral -c 'mcp_servers={}' -c 'model_reasoning_effort="low"' -o .ai-workflow/CODEX_CRITIQUE.md -
-     ```
-   - **Implementation & Fixes (`--full-auto`, `medium`; optional `--worktree` for parallel Wave tasks)**:
-     ```powershell
-     $prompt | codex exec --full-auto --ephemeral -c 'mcp_servers={}' -c 'model_reasoning_effort="medium"' -o .ai-workflow/CODEX_REPORT.md -
-     ```
-
-## Workflow State & Static-Prefix Ordering (`.ai-workflow/`)
-
-- Add `.ai-workflow/` to `.git/info/exclude` inside git repos.
-- Maintain `.ai-workflow/STATE.md` and append-only `.ai-workflow/ISSUES_LEDGER.md`.
-- Always place `[Static Rules] -> [REQUIREMENTS.md] -> [DESIGN_SPEC.md] -> [ISSUES_LEDGER.md]`
-  at the top of `stdin` and milestone/round deltas at the bottom for KV-cache hits.
-
----
-
-## End-to-End Autonomous Workflow
-
-### Phase 0 & 1: Pre-Sliced Requirements & Locked Wave Spec
-1. Inspect target scope (use `flash` subagent on large repos to keep main thread
-   `< 40k` tokens) and write `.ai-workflow/REQUIREMENTS.md` + `CONTEXT_SLICE.md`.
-2. **Fast-Path (`<= 2` files)**: Lock `.ai-workflow/DESIGN_SPEC.md` (`M1`)
-   directly and jump to **Phase 2**.
-3. **Full Project Mode (`> 2` files)**: Draft `DESIGN_DRAFT.md` → pipe to lean
-   read-only Codex (`low`/`medium`) for sanity critique → lock `DESIGN_SPEC.md`
-   with milestones `M1..Mk` (marking disjoint `owned_files` for parallel Wave
-   execution via `codex exec --worktree` when independent).
-
-### Phase 2: Codex Execution & Gemini Review Loop (`MAX_ROUNDS_PER_MILESTONE = 6`)
-
-For each milestone/wave `Mi`:
-1. **Codex Implements `Mi`**: Pipe Static-Prefix + `CONTEXT_SLICE.md` to
-   `codex exec --full-auto --ephemeral -c 'mcp_servers={}' -c 'model_reasoning_effort="medium"' -o .ai-workflow/CODEX_REPORT.md -`
-   (instructing Codex to keep build/test report output `< 60` deduplicated lines).
-2. **Continuous Review Loop (`k = 1..6`)**:
-   - Gemini inspects `git status`, `git diff`, changed callers, and
-     `CODEX_REPORT.md` against `DESIGN_SPEC.md` and `ISSUES_LEDGER.md`.
-   - If zero valid `[P0]`/`[P1]`/`[P2]` issues remain → record `MILESTONE_APPROVED`
-     in `STATE.md` and advance!
-   - Otherwise, record findings in `ISSUES_LEDGER.md` + `FIX_PLAN_Mi_Rk.md`
-     (run an optional read-only Codex rebuttal only on genuinely disputed
-     trade-offs), pipe Static-Prefix + `FIX_PLAN` to `codex exec --full-auto ... -`,
-     and re-verify.
-
-### Phase 3: Full Verification & Sign-Off
-1. Codex runs full build/test/acceptance suite → `< 80`-line `FINAL_REPORT.md`.
-2. Gemini verifies `git diff` + `FINAL_REPORT.md` against `REQUIREMENTS.md` →
-   marks `PROJECT_COMPLETE` in `STATE.md`.
-
-## Guardrails
-- **Zero user interruptions & fail-fast**: On CLI auth/quota/rate-limit error or
-  `A → B → A` oscillation, checkpoint `STATE.md` and stop cleanly without Gemini
-  editing project code.
+## 2. Autonomous Workflow (`.ai-workflow/`)
+1. **Phase 0 & 1 (Map & Wave Spec)**:
+   - Run `& $af -Action init` and `map -Targets <files>` (`flash` subagent on large repos to stay `< 35k` context), then write `.ai-workflow/REQUIREMENTS.md`.
+   - **Fast-Path (`<= 2` files)**: Lock `DESIGN_SPEC.md` (`M1`) → Phase 2.
+   - **Full Mode (`> 2` files)**: Draft `DESIGN_DRAFT.md` (`## Global Invariants & Shared Contracts`, `## Milestone M1..Mk` with disjoint `owned_files`), run 1 `ask-codex -Mode readonly -Effort low` critique, and lock `DESIGN_SPEC.md`.
+2. **Phase 2 (Codex Build & Gemini Review, `MAX_ROUNDS = 6`)**:
+   - **Single task**: `pack -SpecFile .ai-workflow/DESIGN_SPEC.md -Milestone Mi` + `REPO_MAP.md + TARGET_SLICE.md` → `ask-codex -Mode write`.
+   - **Parallel Wave tasks**: `wave-init -WaveTask <id>` → concurrent `codex.exe` workers in detached worktrees → `wave-merge -WaveTask <id> -OwnedFiles <list>`.
+   - **Review**: Run `-Action verify` and `slice-diff -Round $k` (includes 1-hop callers). Inspect against `DESIGN_SPEC.md` + `ISSUES_LEDGER.md`; if clean → mark `MILESTONE_APPROVED` in `STATE.md`; else `ledger-append`, write `FIX_PLAN.md`, `pack`, and re-run `ask-codex -Mode write`.
+3. **Phase 3 (Sign-Off)**: Full `-Action verify` + `-FullCumulative` diff check against `REQUIREMENTS.md` → `PROJECT_COMPLETE` in `STATE.md` (fail-fast on quota/auth error or `A → B → A` churn).

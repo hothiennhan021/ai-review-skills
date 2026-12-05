@@ -1,17 +1,21 @@
-﻿<#
+<#
 .SYNOPSIS
-  Overnight two-stage runner v2 for `gemini-claude-codex`.
-  Includes Pre-Flight CLI health checks, closed stdin (`$null |`), `--disable-slash-commands`,
-  lean Codex (`--ephemeral -c mcp_servers={}`), multi-CLI cached/reasoning token accounting,
-  and a 2-turn Zero-Progress stall circuit-breaker.
+  Overnight two-stage runner v3 for `gemini-claude-codex`.
+  Features .NET CWD sync, cold-start `-Prompt` / `-PromptFile`, milestone-scoped `TURN_INPUT.md`
+  (preventing `--disable-slash-commands` skill-blindness), handle-safe `cmd.exe /d /s /c` redirection,
+  native plugin-stripped `codex.exe`, warm-snapshot stall detection, false-positive-free quota checks,
+  and exact terminal-event usage accounting across Gemini (`agy`), OpenAI (`codex`), and Anthropic (`claude`).
 
 .EXAMPLE
-  .\overnight-runner.ps1 -ProjectDir "D:\MyProject" -MaxGeminiTurns 10 -MaxGptTurns 8
-  .\overnight-runner.ps1 -ProjectDir "D:\MyProject" -DryRun
+  .\overnight-runner.ps1 -ProjectDir "D:\MyProject" -Prompt "Build an AXI4-Lite UART core" -MaxGeminiTurns 10 -MaxGptTurns 8
+  .\overnight-runner.ps1 -ProjectDir "D:\MyProject" -Prompt "Test" -DryRun
 #>
 param(
   [Parameter(Mandatory = $true)]
   [string]$ProjectDir,
+
+  [string]$Prompt = "",
+  [string]$PromptFile = "",
 
   [string]$GeminiModel = "gemini-4-neon",
   [string]$GptModel = "gpt-6.2-sol",
@@ -26,84 +30,236 @@ param(
   [switch]$DryRun
 )
 
+Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-Set-Location $ProjectDir
+
+$u8 = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = $u8
+[Console]::InputEncoding = $u8
+[Console]::OutputEncoding = $u8
+
+$callerDir = (Get-Location).ProviderPath
+$rawProj = if ([System.IO.Path]::IsPathRooted($ProjectDir)) { $ProjectDir } else { Join-Path $callerDir $ProjectDir }
+if (-not (Test-Path -LiteralPath $rawProj)) {
+  [void][System.IO.Directory]::CreateDirectory($rawProj)
+}
+$ProjectDir = (Resolve-Path -LiteralPath $rawProj).ProviderPath
+Set-Location -LiteralPath $ProjectDir
+[System.Environment]::CurrentDirectory = $ProjectDir
+
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$aiFlowCandidates = @(
+  ([System.IO.Path]::GetFullPath((Join-Path $scriptDir "..\..\..\scripts\ai-flow.ps1"))),
+  (Join-Path $env:USERPROFILE ".gemini\config\ai-flow.ps1")
+)
+$aiFlow = $aiFlowCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $aiFlow) { throw "Cannot locate shared engine ai-flow.ps1." }
 
 $workflowDir = Join-Path $ProjectDir ".ai-workflow"
 $logsDir     = Join-Path $workflowDir "logs"
 $stateFile   = Join-Path $workflowDir "STATE.md"
+$specFile    = Join-Path $workflowDir "DESIGN_SPEC.md"
+$promptStore = Join-Path $workflowDir "PROMPT.md"
+$turnInput   = Join-Path $workflowDir "TURN_INPUT.md"
 $logFile     = Join-Path $workflowDir "OVERNIGHT_LOG.md"
-New-Item -ItemType Directory -Force -Path $workflowDir | Out-Null
-New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
 
-# Ensure .ai-workflow/ is excluded locally in git repos so uncommitted diffs stay clean
-if (Test-Path (Join-Path $ProjectDir ".git")) {
-  $excludeFile = Join-Path $ProjectDir ".git\info\exclude"
-  if (Test-Path $excludeFile) {
-    $rawExclude = Get-Content -Path $excludeFile -Raw -ErrorAction SilentlyContinue
-    if ($rawExclude -notmatch "(?m)^\.ai-workflow/?$") {
-      Add-Content -Path $excludeFile -Value "`n.ai-workflow/"
-    }
+[void](& $aiFlow -Action init -ProjectDir $ProjectDir)
+
+if (-not [string]::IsNullOrWhiteSpace($PromptFile)) {
+  $pfCandidates = if ([System.IO.Path]::IsPathRooted($PromptFile)) {
+    @([System.IO.Path]::GetFullPath($PromptFile))
+  } else {
+    @(
+      [System.IO.Path]::GetFullPath((Join-Path $callerDir $PromptFile)),
+      [System.IO.Path]::GetFullPath((Join-Path $ProjectDir $PromptFile))
+    )
   }
+  $pf = $pfCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  if (-not $pf) { throw "PromptFile not found: '$PromptFile'" }
+  $Prompt = [System.IO.File]::ReadAllText($pf, $u8)
+}
+if (-not [string]::IsNullOrWhiteSpace($Prompt)) {
+  [System.IO.File]::WriteAllText($promptStore, $Prompt, $u8)
+}
+
+if (-not (Test-Path -LiteralPath $specFile) -and -not (Test-Path -LiteralPath $promptStore)) {
+  throw "Pre-flight failed: .ai-workflow/DESIGN_SPEC.md does not exist and neither -Prompt nor -PromptFile was provided."
 }
 
 function Write-Log([string]$msg) {
   $ts = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
   $line = "[$ts] $msg"
   Write-Host $line
-  Add-Content -Path $logFile -Value $line -Encoding UTF8
+  $prev = if (Test-Path -LiteralPath $logFile) { [System.IO.File]::ReadAllText($logFile, $u8) } else { "" }
+  [System.IO.File]::WriteAllText($logFile, "$prev$line`n", $u8)
 }
 
 function Is-ProjectComplete {
-  if (-not (Test-Path $stateFile)) { return $false }
-  return [bool](Select-String -Path $stateFile -Pattern "PROJECT_COMPLETE" -Quiet)
+  if (-not (Test-Path -LiteralPath $stateFile)) { return $false }
+  $raw = [System.IO.File]::ReadAllText($stateFile, $u8)
+  return ($raw -match '(?im)^(?!.*(?:\[\s\]|\bnot\b|\bpending\b|\btodo\b|\bawaiting\b|\bbefore\b|\buntil\b|\bif\b|\bwhen\b)).*\bPROJECT_COMPLETE\b')
 }
 
-function Is-QuotaError([string]$text) {
-  return $text -match "(?i)(quota|rate.?limit|429|limit reached|exhausted|insufficient_quota|usage limit|credit balance)"
+function Is-QuotaText([string]$text) {
+  if ([string]::IsNullOrWhiteSpace($text)) { return $false }
+  return $text -match "(?i)(quota|rate.?limit|429\s+Too\s+Many|limit reached|exhausted|insufficient_quota|usage limit|credit balance)"
 }
 
 function Get-RepoProgressFingerprint {
-  $stateHash = if (Test-Path $stateFile) { (Get-FileHash -Path $stateFile -Algorithm SHA256).Hash } else { "NO_STATE" }
-  $gitStat = ""
-  if (Test-Path (Join-Path $ProjectDir ".git")) {
-    $gitStat = ($null | git status --porcelain 2>$null | Out-String).Trim()
-    $headSha = ($null | git rev-parse --verify HEAD 2>$null | Out-String).Trim()
-    $gitStat = "$headSha|$gitStat"
+  $stateHash = if (Test-Path -LiteralPath $stateFile) { (Get-FileHash -LiteralPath $stateFile -Algorithm SHA256).Hash } else { "NO_STATE" }
+  $treeSha = (& $aiFlow -Action snapshot -ProjectDir $ProjectDir -Round 0 | Select-Object -Last 1).ToString().Trim()
+  return "$stateHash::$treeSha"
+}
+
+function Resolve-NextMilestone {
+  if (-not (Test-Path -LiteralPath $specFile)) { return "COLD_START" }
+  $specRaw = [System.IO.File]::ReadAllText($specFile, $u8)
+  $stateRaw = if (Test-Path -LiteralPath $stateFile) { [System.IO.File]::ReadAllText($stateFile, $u8) } else { "" }
+  $mIds = @([regex]::Matches($specRaw, '(?im)^##\s+.*\b(M\d+)\b') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+  foreach ($m in $mIds) {
+    $donePattern = "(?im)^(?!.*(?:\[\s\]|\bnot\b|\bpending\b|\btodo\b|\bin[_\s-]?progress\b|\bawaiting\b|\bbefore\b|\buntil\b)).*\b$([regex]::Escape($m))\b[^\r\n]*?\b(?:MILESTONE_APPROVED|DONE|COMPLETE)\b"
+    if ($stateRaw -notmatch $donePattern) {
+      return $m
+    }
   }
-  return "$stateHash::$gitStat"
+  return "PHASE3_SIGNOFF"
 }
 
-function Get-WeightedTokens([string]$jsonText) {
-  $inUncached = [long]0
-  $inCached   = [long]0
-  $outTok     = [long]0
-  $reasonTok  = [long]0
+function Pack-TurnInput([string]$StageRole) {
+  $phaseTarget = Resolve-NextMilestone
+  $hdr = [System.Text.StringBuilder]::new()
+  [void]$hdr.AppendLine("# Autonomous Execution Contract ($StageRole)")
+  [void]$hdr.AppendLine("- Shared deterministic helper: `"$aiFlow`" (use `-Action map|slice-diff|pack|verify|ledger-append|ask-claude|ask-codex`).")
+  [void]$hdr.AppendLine("- Role Lock: Claude (`ask-claude -Profile brain`, `--tools=""`) is SOLE Chief Architect; never improvise architecture or unilaterally reject review items.")
+  [void]$hdr.AppendLine("- Append status events strictly at EOF of `.ai-workflow/ISSUES_LEDGER.md` and update `.ai-workflow/STATE.md` before finishing.")
 
-  foreach ($m in [regex]::Matches($jsonText, '"input_tokens"\s*:\s*(\d+)')) { $inUncached += [long]$m.Groups[1].Value }
-  foreach ($m in [regex]::Matches($jsonText, '"(?:cached_input_tokens|cache_read_input_tokens|cache_read_tokens)"\s*:\s*(\d+)')) { $inCached += [long]$m.Groups[1].Value }
-  foreach ($m in [regex]::Matches($jsonText, '"output_tokens"\s*:\s*(\d+)')) { $outTok += [long]$m.Groups[1].Value }
-  foreach ($m in [regex]::Matches($jsonText, '"reasoning_tokens"\s*:\s*(\d+)')) { $reasonTok += [long]$m.Groups[1].Value }
-
-  return [long]([math]::Round($inUncached + (0.1 * $inCached) + (4.0 * ($outTok + $reasonTok))))
+  if ($phaseTarget -eq "COLD_START") {
+    $rawReq = [System.IO.File]::ReadAllText($promptStore, $u8)
+    [void]$hdr.AppendLine("`n## Task: Phase 0+1 Grounded Spec Lock")
+    [void]$hdr.AppendLine("1. Run `& `"$aiFlow`" -Action map -ProjectDir `"$ProjectDir`"` (add `-Targets` for relevant files).")
+    [void]$hdr.AppendLine("2. Pack `[Verbatim User Prompt] + [REPO_MAP.md + TARGET_SLICE.md]` and call `ask-claude -Profile brain` to write `.ai-workflow/DESIGN_SPEC.md` (`## Global Invariants & Shared Contracts` + `## Milestone M1..Mk` + `## Acceptance Checklist`).")
+    [void]$hdr.AppendLine("3. Record locked milestones as `M1: PENDING` in `.ai-workflow/STATE.md`.")
+    [void]$hdr.AppendLine("`n## Verbatim User Request`n$rawReq")
+    [System.IO.File]::WriteAllText($turnInput, $hdr.ToString(), $u8)
+  } elseif ($phaseTarget -eq "PHASE3_SIGNOFF") {
+    [void]$hdr.AppendLine("`n## Task: Phase 3 Full Verification & Claude Final Sign-Off")
+    [void]$hdr.AppendLine("1. Run full build/test suite via `ai-flow.ps1 -Action verify` and generate full cumulative diff (`-FullCumulative`).")
+    [void]$hdr.AppendLine("2. Call `ask-claude -Profile brain` against `DESIGN_SPEC.md` + `ISSUES_LEDGER.md` + cumulative diff. Write `PROJECT_COMPLETE` on its own line in `.ai-workflow/STATE.md` ONLY when Claude signs off.")
+    [void](& $aiFlow -Action pack -ProjectDir $ProjectDir -Header $hdr.ToString() -SpecFile $specFile -TailFile $stateFile -OutFile $turnInput)
+  } else {
+    [void]$hdr.AppendLine("`n## Task: Execute Milestone $phaseTarget Only")
+    [void]$hdr.AppendLine("1. Implement ONLY `$phaseTarget` strictly per `DESIGN_SPEC.md` and run `ai-flow.ps1 -Action verify`.")
+    [void]$hdr.AppendLine("2. Run read-only review (`ask-codex -Mode readonly` in Stage 1; `ask-claude -Profile brain` in Stage 2). Apply 4-Gate Local Fix Triage for trivial local bugs, or call `ask-claude -Profile brain` for `FIX_PLAN`.")
+    [void]$hdr.AppendLine("3. Record `$phaseTarget: MILESTONE_APPROVED` in `.ai-workflow/STATE.md` once verified clean.")
+    [void](& $aiFlow -Action pack -ProjectDir $ProjectDir -Header $hdr.ToString() -SpecFile $specFile -Milestone $phaseTarget -TailFile $stateFile -OutFile $turnInput)
+  }
+  return $phaseTarget
 }
 
-# =====================================================================
-# PRE-FLIGHT CLI INVENTORY
-# =====================================================================
-$agyBin = (Get-Command agy -ErrorAction SilentlyContinue).Source
-if (-not $agyBin) { $agyBin = "$env:LOCALAPPDATA\agy\bin\agy.exe" }
-$codexBin  = (Get-Command codex -ErrorAction SilentlyContinue).Source
-$claudeBin = (Get-Command claude -ErrorAction SilentlyContinue).Source
+function Parse-TurnTelemetry([string]$JsonLogPath, [string]$ErrLogPath, [int]$ExitCode, [string]$Provider) {
+  $score = [long]0
+  $quotaHit = $false
 
-Write-Log "=== OVERNIGHT RUNNER V2 STARTED (Project: $ProjectDir) ==="
+  if ($ExitCode -ne 0 -and (Test-Path -LiteralPath $ErrLogPath)) {
+    if (Is-QuotaText ([System.IO.File]::ReadAllText($ErrLogPath, $u8))) { $quotaHit = $true }
+  }
+
+  if (Test-Path -LiteralPath $JsonLogPath) {
+    foreach ($line in [System.IO.File]::ReadLines($JsonLogPath, $u8)) {
+      $trim = $line.Trim()
+      if (-not $trim.StartsWith("{")) { continue }
+      try {
+        $ev = $trim | ConvertFrom-Json -ErrorAction Stop
+      } catch {
+        continue
+      }
+
+      if ($Provider -eq "agy") {
+        $evName = if ($ev.PSObject.Properties["event"]) { [string]$ev.event } else { "" }
+        if ($evName -eq "error") {
+          if (Is-QuotaText ($trim)) { $quotaHit = $true }
+        } elseif ($evName -eq "result" -and $ev.PSObject.Properties["result"]) {
+          $res = $ev.result
+          if ($res.PSObject.Properties["status"] -and [string]$res.status -ne "SUCCESS") {
+            if (Is-QuotaText ($trim)) { $quotaHit = $true }
+          }
+          if ($res.PSObject.Properties["usage"] -and $null -ne $res.usage) {
+            $u = $res.usage
+            $inTok    = if ($u.PSObject.Properties["input_tokens"])      { [long]$u.input_tokens }      else { 0L }
+            $cacheTok = if ($u.PSObject.Properties["cache_read_tokens"]) { [long]$u.cache_read_tokens } else { 0L }
+            $outTok   = if ($u.PSObject.Properties["output_tokens"])     { [long]$u.output_tokens }     else { 0L }
+            $thinkTok = if ($u.PSObject.Properties["thinking_tokens"])   { [long]$u.thinking_tokens }   else { 0L }
+            $score += [long]([math]::Round($inTok + (0.1 * $cacheTok) + (4.0 * ($outTok + $thinkTok))))
+          }
+        }
+      } elseif ($Provider -eq "codex") {
+        $evType = if ($ev.PSObject.Properties["type"]) { [string]$ev.type } else { "" }
+        if ($evType -in @("error", "turn.failed")) {
+          if (Is-QuotaText ($trim)) { $quotaHit = $true }
+        } elseif ($evType -eq "turn.completed" -and $ev.PSObject.Properties["usage"] -and $null -ne $ev.usage) {
+          $u = $ev.usage
+          $inTotal  = if ($u.PSObject.Properties["input_tokens"])        { [long]$u.input_tokens }        else { 0L }
+          $inCached = if ($u.PSObject.Properties["cached_input_tokens"]) { [long]$u.cached_input_tokens } else { 0L }
+          $outTotal = if ($u.PSObject.Properties["output_tokens"])       { [long]$u.output_tokens }       else { 0L }
+          $uncached = [Math]::Max(0L, $inTotal - $inCached)
+          $score += [long]([math]::Round($uncached + (0.1 * $inCached) + (4.0 * $outTotal)))
+        }
+      } elseif ($Provider -eq "claude") {
+        $evType = if ($ev.PSObject.Properties["type"]) { [string]$ev.type } else { "" }
+        if ($evType -eq "result" -and $ev.PSObject.Properties["usage"] -and $null -ne $ev.usage) {
+          $u = $ev.usage
+          $inTok  = if ($u.PSObject.Properties["input_tokens"])                { [long]$u.input_tokens }                else { 0L }
+          $cWrite = if ($u.PSObject.Properties["cache_creation_input_tokens"]) { [long]$u.cache_creation_input_tokens } else { 0L }
+          $cRead  = if ($u.PSObject.Properties["cache_read_input_tokens"])     { [long]$u.cache_read_input_tokens }     else { 0L }
+          $outTok = if ($u.PSObject.Properties["output_tokens"])               { [long]$u.output_tokens }               else { 0L }
+          $score += [long]([math]::Round($inTok + (1.25 * $cWrite) + (0.1 * $cRead) + (4.0 * $outTok)))
+        }
+      }
+    }
+  }
+  return [pscustomobject]@{ Score = $score; QuotaHit = $quotaHit }
+}
+
+function Invoke-CmdRedirect([string]$ExePath, [string]$CliArgs, [string]$InPath, [string]$OutPath, [string]$ErrPath) {
+  $psi = [System.Diagnostics.ProcessStartInfo]::new()
+  $psi.FileName = "cmd.exe"
+  $psi.WorkingDirectory = $ProjectDir
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $inRedirect = if ($InPath) { "< `"$InPath`"" } else { "< NUL" }
+  $psi.Arguments = "/d /s /c `"`"$ExePath`" $CliArgs $inRedirect > `"$OutPath`" 2> `"$ErrPath`"`""
+  $p = [System.Diagnostics.Process]::Start($psi)
+  $p.WaitForExit()
+  return $p.ExitCode
+}
+
+function Resolve-ToolBinary([string[]]$ExplicitPaths, [string[]]$CommandNames) {
+  foreach ($ep in $ExplicitPaths) {
+    if ($ep -and (Test-Path -LiteralPath $ep)) { return $ep }
+  }
+  foreach ($cn in $CommandNames) {
+    $cmd = Get-Command $cn -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source -and $cmd.Source -notlike "*.ps1") { return $cmd.Source }
+  }
+  return ""
+}
+
+$agyBin = Resolve-ToolBinary -ExplicitPaths @("$env:LOCALAPPDATA\agy\bin\agy.exe") -CommandNames @("agy.exe", "agy.cmd", "agy")
+$nativeCodex = "$env:APPDATA\npm\node_modules\@openai\codex\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin\codex.exe"
+$codexBin = Resolve-ToolBinary -ExplicitPaths @($nativeCodex) -CommandNames @("codex.exe", "codex.cmd", "codex")
+$claudeBin = Resolve-ToolBinary -ExplicitPaths @("$env:USERPROFILE\.local\bin\claude.exe") -CommandNames @("claude.exe", "claude.cmd", "claude")
+
+Write-Log "=== OVERNIGHT RUNNER V3 STARTED (Project: $ProjectDir) ==="
 if (-not $DryRun) {
-  if (-not (Test-Path $agyBin)) { throw "Pre-flight failed: Antigravity CLI (agy) not found at '$agyBin'." }
-  if (-not $codexBin)           { throw "Pre-flight failed: Codex CLI (codex) not found on PATH." }
-  if (-not $claudeBin)          { throw "Pre-flight failed: Claude CLI (claude) not found on PATH." }
-  Write-Log "Pre-flight OK: agy, codex, and claude binaries verified."
+  if (-not $agyBin -or -not (Test-Path -LiteralPath $agyBin))       { throw "Pre-flight failed: agy executable not found." }
+  if (-not $codexBin -or -not (Test-Path -LiteralPath $codexBin))   { throw "Pre-flight failed: codex executable not found." }
+  if (-not $claudeBin -or -not (Test-Path -LiteralPath $claudeBin)) { throw "Pre-flight failed: claude executable not found." }
+  Write-Log "Pre-flight OK: agy='$agyBin', codex='$codexBin', claude='$claudeBin'"
+} else {
+  if (-not $agyBin)    { $agyBin = "agy.exe" }
+  if (-not $codexBin)  { $codexBin = "codex.exe" }
+  if (-not $claudeBin) { $claudeBin = "claude.exe" }
 }
-Write-Log "Config: Gemini=$GeminiModel ($Effort, maxTurns=$MaxGeminiTurns, maxScore=$MaxGeminiWeightedTokens) | GPT=$GptModel ($Effort, maxTurns=$MaxGptTurns, maxScore=$MaxGptWeightedTokens)"
 
 # =====================================================================
 # STAGE 1: GEMINI 4 NEON -> UP TO ~70% CAP (PRESERVE ~20% BUFFER)
@@ -115,35 +271,35 @@ $stage1Reason = "completed"
 
 while (-not (Is-ProjectComplete)) {
   if ($geminiTurns -ge $MaxGeminiTurns) {
-    $stage1Reason = "Reached MaxGeminiTurns ($MaxGeminiTurns) — preserving ~20% Gemini buffer"
+    $stage1Reason = "Reached MaxGeminiTurns ($MaxGeminiTurns) -- preserving ~20% Gemini buffer"
     break
   }
   if ($MaxGeminiWeightedTokens -gt 0 -and $geminiScore -ge $MaxGeminiWeightedTokens) {
-    $stage1Reason = "Reached MaxGeminiWeightedTokens ($geminiScore / $MaxGeminiWeightedTokens) — preserving ~20% Gemini buffer"
+    $stage1Reason = "Reached MaxGeminiWeightedTokens ($geminiScore / $MaxGeminiWeightedTokens) -- preserving ~20% Gemini buffer"
     break
   }
 
   $beforeFp = Get-RepoProgressFingerprint
+  $targetPhase = Pack-TurnInput -StageRole "Stage 1 Primary Worker (Gemini)"
   $geminiTurns++
-  Write-Log "[Stage 1 | Gemini Turn $geminiTurns/$MaxGeminiTurns] Executing next milestone..."
+  Write-Log "[Stage 1 | Turn $geminiTurns/$MaxGeminiTurns | Target: $targetPhase] Starting..."
 
-  $geminiPrompt = "Follow the gemini-claude-codex skill v2 strictly with all token-saving flags. Read .ai-workflow/STATE.md, .ai-workflow/DESIGN_SPEC.md, and .ai-workflow/ISSUES_LEDGER.md (if present), execute the NEXT incomplete milestone/wave (including lean Codex review + 0-tool Claude FIX_PLAN + compressed local verification), and update .ai-workflow/STATE.md. Write PROJECT_COMPLETE in .ai-workflow/STATE.md only after Claude signs off all requirements."
-
+  $agyArgs = "--mode auto --disable-slash-commands --model `"$GeminiModel`" --effort $Effort --output-format stream-json -p `"Execute .ai-workflow/TURN_INPUT.md strictly.`""
   if ($DryRun) {
-    Write-Log "[DRY-RUN] Would call: `$null | & `"$agyBin`" -p --mode auto --disable-slash-commands --model $GeminiModel --effort $Effort --output-format json ..."
+    Write-Log "[DRY-RUN] cmd /d /s /c `"`"$agyBin`" $agyArgs < NUL > turn.jsonl 2> turn.err`""
     $stage1Reason = "DryRun"
     break
   }
 
-  $out = $null | & $agyBin -p --mode auto --disable-slash-commands --model $GeminiModel --effort $Effort --output-format json $geminiPrompt 2>&1 | Out-String
-  $exitCode = $LASTEXITCODE
-  $turnLog = Join-Path $logsDir "stage1_turn_$geminiTurns.log"
-  Set-Content -Path $turnLog -Value $out -Encoding UTF8
-  $geminiScore += (Get-WeightedTokens $out)
-  Write-Log "[Stage 1 | Gemini Turn $geminiTurns] exit=$exitCode, cumulativeScore=$geminiScore"
+  $turnJson = Join-Path $logsDir "stage1_turn_$geminiTurns.jsonl"
+  $turnErr  = Join-Path $logsDir "stage1_turn_$geminiTurns.err"
+  $exitCode = Invoke-CmdRedirect -ExePath $agyBin -CliArgs $agyArgs -InPath "" -OutPath $turnJson -ErrPath $turnErr
+  $tel = Parse-TurnTelemetry -JsonLogPath $turnJson -ErrLogPath $turnErr -ExitCode $exitCode -Provider "agy"
+  $geminiScore += $tel.Score
+  Write-Log "[Stage 1 | Turn $geminiTurns] exit=$exitCode turnScore=$($tel.Score) cumulativeScore=$geminiScore"
 
-  if ($exitCode -ne 0 -or (Is-QuotaError $out)) {
-    $stage1Reason = "Gemini stopped due to quota/CLI error (exit=$exitCode)"
+  if ($exitCode -ne 0 -or $tel.QuotaHit) {
+    $stage1Reason = "Gemini stopped due to CLI/quota stop (exit=$exitCode, quota=$($tel.QuotaHit))"
     break
   }
 
@@ -151,7 +307,7 @@ while (-not (Is-ProjectComplete)) {
   if ($afterFp -eq $beforeFp) {
     $stallCount++
     if ($stallCount -ge $MaxStallTurns) {
-      $stage1Reason = "Zero-progress stall detected across $stallCount consecutive Stage 1 turns"
+      $stage1Reason = "Zero-progress stall across $stallCount consecutive Stage 1 turns"
       break
     }
   } else {
@@ -160,9 +316,8 @@ while (-not (Is-ProjectComplete)) {
 }
 
 Write-Log "=== STAGE 1 ENDED: $stage1Reason ==="
-
-if (Is-ProjectComplete -or $DryRun) {
-  if (Is-ProjectComplete) { Write-Log "=== PROJECT_COMPLETE DURING STAGE 1 (GEMINI). STOPPING CLEANLY. ===" }
+if ((Is-ProjectComplete) -or $DryRun) {
+  if (Is-ProjectComplete) { Write-Log "=== PROJECT_COMPLETE DURING STAGE 1. STOPPING CLEANLY. ===" }
   exit 0
 }
 
@@ -176,35 +331,36 @@ $stage2Reason = "completed"
 
 while (-not (Is-ProjectComplete)) {
   if ($gptTurns -ge $MaxGptTurns) {
-    $stage2Reason = "Reached MaxGptTurns ($MaxGptTurns) — preserving ~20% GPT buffer"
+    $stage2Reason = "Reached MaxGptTurns ($MaxGptTurns) -- preserving ~20% GPT buffer"
     break
   }
   if ($MaxGptWeightedTokens -gt 0 -and $gptScore -ge $MaxGptWeightedTokens) {
-    $stage2Reason = "Reached MaxGptWeightedTokens ($gptScore / $MaxGptWeightedTokens) — preserving ~20% GPT buffer"
+    $stage2Reason = "Reached MaxGptWeightedTokens ($gptScore / $MaxGptWeightedTokens) -- preserving ~20% GPT buffer"
     break
   }
 
   $beforeFp = Get-RepoProgressFingerprint
+  $targetPhase = Pack-TurnInput -StageRole "Stage 2 Fallback Worker ($GptModel)"
   $gptTurns++
-  Write-Log "[Stage 2 | GPT Turn $gptTurns/$MaxGptTurns] Taking over next milestone under Claude architecture..."
+  Write-Log "[Stage 2 | Turn $gptTurns/$MaxGptTurns | Target: $targetPhase] Taking over..."
 
-  $gptPrompt = @"
-Stage 2 Fallback Worker ($GptModel). Read .ai-workflow/STATE.md, .ai-workflow/DESIGN_SPEC.md, and .ai-workflow/ISSUES_LEDGER.md (if present).
-Implement ONLY the next incomplete milestone strictly per Claude's spec (zero unauthorized architectural changes).
-Run local verification and write compressed results (< 60 lines) to .ai-workflow/VERIFY_LOG.md.
-Then pipe Static-Prefix context + diff + VERIFY_LOG.md via stdin to read-only 0-tool Claude ('claude -p --tools "" --disable-slash-commands --strict-mcp-config --no-chrome --exclude-dynamic-system-prompt-sections --no-session-persistence --effort medium'), apply Claude's exact FIX_PLAN, re-verify locally, and update .ai-workflow/STATE.md.
-Write PROJECT_COMPLETE in .ai-workflow/STATE.md only when Claude signs off all requirements.
-"@
+  $turnJson = Join-Path $logsDir "stage2_turn_$gptTurns.jsonl"
+  $turnLast = Join-Path $logsDir "stage2_turn_$gptTurns.last.md"
+  $turnErr  = Join-Path $logsDir "stage2_turn_$gptTurns.err"
+  $codexArgs = "exec -s workspace-write -c `"approval_policy='never'`" --ephemeral --json -c `"mcp_servers={}`" -c `"plugins={}`" -c `"notify=[]`" --disable plugins --disable apps --disable browser_use --disable computer_use --disable image_generation -m `"$GptModel`" -c `"model_reasoning_effort='$Effort'`" -o `"$turnLast`" -"
+  if ($DryRun) {
+    Write-Log "[DRY-RUN] cmd /d /s /c `"`"$codexBin`" $codexArgs < TURN_INPUT.md > turn.jsonl 2> turn.err`""
+    $stage2Reason = "DryRun"
+    break
+  }
 
-  $out = $gptPrompt | & $codexBin exec -s workspace-write --ephemeral --json -c 'mcp_servers={}' -c "model=`"$GptModel`"" -c "model_reasoning_effort=`"$Effort`"" - 2>&1 | Out-String
-  $exitCode = $LASTEXITCODE
-  $turnLog = Join-Path $logsDir "stage2_turn_$gptTurns.log"
-  Set-Content -Path $turnLog -Value $out -Encoding UTF8
-  $gptScore += (Get-WeightedTokens $out)
-  Write-Log "[Stage 2 | GPT Turn $gptTurns] exit=$exitCode, cumulativeScore=$gptScore"
+  $exitCode = Invoke-CmdRedirect -ExePath $codexBin -CliArgs $codexArgs -InPath $turnInput -OutPath $turnJson -ErrPath $turnErr
+  $tel = Parse-TurnTelemetry -JsonLogPath $turnJson -ErrLogPath $turnErr -ExitCode $exitCode -Provider "codex"
+  $gptScore += $tel.Score
+  Write-Log "[Stage 2 | Turn $gptTurns] exit=$exitCode turnScore=$($tel.Score) cumulativeScore=$gptScore"
 
-  if ($exitCode -ne 0 -or (Is-QuotaError $out)) {
-    $stage2Reason = "GPT stopped due to quota/CLI error (exit=$exitCode)"
+  if ($exitCode -ne 0 -or $tel.QuotaHit) {
+    $stage2Reason = "GPT stopped due to CLI/quota stop (exit=$exitCode, quota=$($tel.QuotaHit))"
     break
   }
 
@@ -212,7 +368,7 @@ Write PROJECT_COMPLETE in .ai-workflow/STATE.md only when Claude signs off all r
   if ($afterFp -eq $beforeFp) {
     $stallCount++
     if ($stallCount -ge $MaxStallTurns) {
-      $stage2Reason = "Zero-progress stall detected across $stallCount consecutive Stage 2 turns"
+      $stage2Reason = "Zero-progress stall across $stallCount consecutive Stage 2 turns"
       break
     }
   } else {
