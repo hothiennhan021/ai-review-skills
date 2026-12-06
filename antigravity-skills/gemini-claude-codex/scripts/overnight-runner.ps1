@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Overnight two-stage runner v3 for `gemini-claude-codex`.
+  Overnight two-stage runner v4 for `gemini-claude-codex`.
   Features .NET CWD sync, cold-start `-Prompt` / `-PromptFile`, milestone-scoped `TURN_INPUT.md`
   (preventing `--disable-slash-commands` skill-blindness), handle-safe `cmd.exe /d /s /c` redirection,
   native plugin-stripped `codex.exe`, warm-snapshot stall detection, false-positive-free quota checks,
@@ -19,6 +19,7 @@ param(
 
   [string]$GeminiModel = "gemini-4-neon",
   [string]$GptModel = "gpt-6.2-sol",
+  [ValidateSet("low", "medium", "high")]
   [string]$Effort = "medium",
 
   [int]$MaxGeminiTurns = 10,
@@ -63,7 +64,8 @@ $promptStore = Join-Path $workflowDir "PROMPT.md"
 $turnInput   = Join-Path $workflowDir "TURN_INPUT.md"
 $logFile     = Join-Path $workflowDir "OVERNIGHT_LOG.md"
 
-[void](& $aiFlow -Action init -ProjectDir $ProjectDir)
+$initOut = (& $aiFlow -Action init -ProjectDir $ProjectDir) -join "`n"
+$isRealGit = ($initOut -match '\brealGit=True\b')
 
 if (-not [string]::IsNullOrWhiteSpace($PromptFile)) {
   $pfCandidates = if ([System.IO.Path]::IsPathRooted($PromptFile)) {
@@ -106,8 +108,8 @@ function Is-QuotaText([string]$text) {
 }
 
 function Get-RepoProgressFingerprint {
-  $stateHash = if (Test-Path -LiteralPath $stateFile) { (Get-FileHash -LiteralPath $stateFile -Algorithm SHA256).Hash } else { "NO_STATE" }
-  $treeSha = (& $aiFlow -Action snapshot -ProjectDir $ProjectDir -Round 0 | Select-Object -Last 1).ToString().Trim()
+  $stateHash = if (Test-Path -LiteralPath $stateFile -PathType Leaf) { (Get-FileHash -LiteralPath $stateFile -Algorithm SHA256).Hash } else { "NO_STATE" }
+  $treeSha = (& $aiFlow -Action snapshot -ProjectDir $ProjectDir -Round -1 | Select-Object -Last 1).ToString().Trim()
   return "$stateHash::$treeSha"
 }
 
@@ -128,29 +130,36 @@ function Resolve-NextMilestone {
 function Pack-TurnInput([string]$StageRole) {
   $phaseTarget = Resolve-NextMilestone
   $hdr = [System.Text.StringBuilder]::new()
-  [void]$hdr.AppendLine("# Autonomous Execution Contract ($StageRole)")
-  [void]$hdr.AppendLine("- Shared deterministic helper: `"$aiFlow`" (use `-Action map|slice-diff|pack|verify|ledger-append|ask-claude|ask-codex`).")
-  [void]$hdr.AppendLine("- Role Lock: Claude (`ask-claude -Profile brain`, `--tools=""`) is SOLE Chief Architect; never improvise architecture or unilaterally reject review items.")
-  [void]$hdr.AppendLine("- Append status events strictly at EOF of `.ai-workflow/ISSUES_LEDGER.md` and update `.ai-workflow/STATE.md` before finishing.")
+  [void]$hdr.AppendLine(('# Autonomous Execution Contract ({0})' -f $StageRole))
+  [void]$hdr.AppendLine(('- Shared deterministic engine: "{0}" (use `-Action spec-claude|audit-codex|audit-claude|ask-claude|ask-codex|verify|ledger-append`).' -f $aiFlow))
+  [void]$hdr.AppendLine('- Role Lock: Claude (`spec-claude` / `audit-claude` / `ask-claude`) is SOLE Chief Architect; never improvise architecture or unilaterally reject `[P0]`/`[P1]` review items.')
+  [void]$hdr.AppendLine('- Append status events strictly at EOF of `.ai-workflow/ISSUES_LEDGER.md` and update `.ai-workflow/STATE.md` before finishing.')
 
   if ($phaseTarget -eq "COLD_START") {
     $rawReq = [System.IO.File]::ReadAllText($promptStore, $u8)
-    [void]$hdr.AppendLine("`n## Task: Phase 0+1 Grounded Spec Lock")
-    [void]$hdr.AppendLine("1. Run `& `"$aiFlow`" -Action map -ProjectDir `"$ProjectDir`"` (add `-Targets` for relevant files).")
-    [void]$hdr.AppendLine("2. Pack `[Verbatim User Prompt] + [REPO_MAP.md + TARGET_SLICE.md]` and call `ask-claude -Profile brain` to write `.ai-workflow/DESIGN_SPEC.md` (`## Global Invariants & Shared Contracts` + `## Milestone M1..Mk` + `## Acceptance Checklist`).")
-    [void]$hdr.AppendLine("3. Record locked milestones as `M1: PENDING` in `.ai-workflow/STATE.md`.")
-    [void]$hdr.AppendLine("`n## Verbatim User Request`n$rawReq")
+    [void]$hdr.AppendLine('')
+    [void]$hdr.AppendLine('## Task: Phase 0+1 Grounded Spec Lock')
+    [void]$hdr.AppendLine(('1. Run `& "{0}" -Action spec-claude -ProjectDir "{1}" -PromptFile "{2}"` (pass `-Targets` for relevant files/dirs; run `ask-codex -Mode readonly -Model "{3}" -Effort low` scout first only if `> 3` files have hidden cross-module dataflow).' -f $aiFlow, $ProjectDir, $promptStore, $GptModel))
+    [void]$hdr.AppendLine(('2. If `> 2` files / new architecture, run `& "{0}" -Action ask-codex -Mode readonly -Model "{1}" -Preset design-critique -SpecFile .ai-workflow/DESIGN_SPEC.md` and refine via `ask-claude` if `[P0]`/`[P1]` gaps appear.' -f $aiFlow, $GptModel))
+    [void]$hdr.AppendLine('3. Record locked milestones as `M1: PENDING` in `.ai-workflow/STATE.md`.')
+    [void]$hdr.AppendLine(("`n## Verbatim User Request`n{0}" -f $rawReq))
     [System.IO.File]::WriteAllText($turnInput, $hdr.ToString(), $u8)
   } elseif ($phaseTarget -eq "PHASE3_SIGNOFF") {
-    [void]$hdr.AppendLine("`n## Task: Phase 3 Full Verification & Claude Final Sign-Off")
-    [void]$hdr.AppendLine("1. Run full build/test suite via `ai-flow.ps1 -Action verify` and generate full cumulative diff (`-FullCumulative`).")
-    [void]$hdr.AppendLine("2. Call `ask-claude -Profile brain` against `DESIGN_SPEC.md` + `ISSUES_LEDGER.md` + cumulative diff. Write `PROJECT_COMPLETE` on its own line in `.ai-workflow/STATE.md` ONLY when Claude signs off.")
+    [void]$hdr.AppendLine('')
+    [void]$hdr.AppendLine('## Task: Phase 3 Full Verification & Claude Final Sign-Off')
+    [void]$hdr.AppendLine(('1. Run full build/test suite via `ai-flow.ps1 -Action verify` and run `& "{0}" -Action audit-claude -Preset signoff -FullCumulative -SpecFile "{1}"`.' -f $aiFlow, $specFile))
+    [void]$hdr.AppendLine('2. Write `PROJECT_COMPLETE` on its own line in `.ai-workflow/STATE.md` ONLY when Claude outputs `PROJECT_COMPLETE`.')
     [void](& $aiFlow -Action pack -ProjectDir $ProjectDir -Header $hdr.ToString() -SpecFile $specFile -TailFile $stateFile -OutFile $turnInput)
   } else {
-    [void]$hdr.AppendLine("`n## Task: Execute Milestone $phaseTarget Only")
-    [void]$hdr.AppendLine("1. Implement ONLY `$phaseTarget` strictly per `DESIGN_SPEC.md` and run `ai-flow.ps1 -Action verify`.")
-    [void]$hdr.AppendLine("2. Run read-only review (`ask-codex -Mode readonly` in Stage 1; `ask-claude -Profile brain` in Stage 2). Apply 4-Gate Local Fix Triage for trivial local bugs, or call `ask-claude -Profile brain` for `FIX_PLAN`.")
-    [void]$hdr.AppendLine("3. Record `$phaseTarget: MILESTONE_APPROVED` in `.ai-workflow/STATE.md` once verified clean.")
+    [void]$hdr.AppendLine('')
+    [void]$hdr.AppendLine(('## Task: Execute Milestone {0} Only' -f $phaseTarget))
+    [void]$hdr.AppendLine(('1. Implement ONLY `{0}` strictly per `DESIGN_SPEC.md` and run `ai-flow.ps1 -Action verify`.' -f $phaseTarget))
+    if ($StageRole -like "*Stage 1*") {
+      [void]$hdr.AppendLine(('2. Run `& "{0}" -Action audit-codex -Model "{1}" -SpecFile .ai-workflow/DESIGN_SPEC.md -Milestone {2}`. Only fix unambiguous mechanical `[P2]`/guard items locally; for any `[P0]` or `[P1]` design/logic item, run `& "{0}" -Action ask-claude -Preset fix-plan -SpecFile .ai-workflow/DESIGN_SPEC.md -Milestone {2} -TailFile .ai-workflow/CODEX_OUT.md` first.' -f $aiFlow, $GptModel, $phaseTarget))
+    } else {
+      [void]$hdr.AppendLine(('2. Run `& "{0}" -Action audit-claude -SpecFile .ai-workflow/DESIGN_SPEC.md -Milestone {1}`, append findings via `ledger-append`, apply Claude''s required fixes strictly, and re-verify via `-Action verify`.' -f $aiFlow, $phaseTarget))
+    }
+    [void]$hdr.AppendLine(('3. Record `{0}: MILESTONE_APPROVED` in `.ai-workflow/STATE.md` once verified clean.' -f $phaseTarget))
     [void](& $aiFlow -Action pack -ProjectDir $ProjectDir -Header $hdr.ToString() -SpecFile $specFile -Milestone $phaseTarget -TailFile $stateFile -OutFile $turnInput)
   }
   return $phaseTarget
@@ -228,9 +237,19 @@ function Invoke-CmdRedirect([string]$ExePath, [string]$CliArgs, [string]$InPath,
   $psi.CreateNoWindow = $true
   $inRedirect = if ($InPath) { "< `"$InPath`"" } else { "< NUL" }
   $psi.Arguments = "/d /s /c `"`"$ExePath`" $CliArgs $inRedirect > `"$OutPath`" 2> `"$ErrPath`"`""
-  $p = [System.Diagnostics.Process]::Start($psi)
-  $p.WaitForExit()
-  return $p.ExitCode
+  $p = $null
+  try {
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $p.WaitForExit()
+    return $p.ExitCode
+  } finally {
+    if ($null -ne $p) {
+      try {
+        if (-not $p.HasExited) { & taskkill.exe /T /F /PID $p.Id 2>$null | Out-Null }
+      } catch {}
+      try { $p.Dispose() } catch {}
+    }
+  }
 }
 
 function Resolve-ToolBinary([string[]]$ExplicitPaths, [string[]]$CommandNames) {
@@ -249,7 +268,7 @@ $nativeCodex = "$env:APPDATA\npm\node_modules\@openai\codex\node_modules\@openai
 $codexBin = Resolve-ToolBinary -ExplicitPaths @($nativeCodex) -CommandNames @("codex.exe", "codex.cmd", "codex")
 $claudeBin = Resolve-ToolBinary -ExplicitPaths @("$env:USERPROFILE\.local\bin\claude.exe") -CommandNames @("claude.exe", "claude.cmd", "claude")
 
-Write-Log "=== OVERNIGHT RUNNER V3 STARTED (Project: $ProjectDir) ==="
+Write-Log "=== OVERNIGHT RUNNER V4 STARTED (Project: $ProjectDir) ==="
 if (-not $DryRun) {
   if (-not $agyBin -or -not (Test-Path -LiteralPath $agyBin))       { throw "Pre-flight failed: agy executable not found." }
   if (-not $codexBin -or -not (Test-Path -LiteralPath $codexBin))   { throw "Pre-flight failed: codex executable not found." }
@@ -316,7 +335,7 @@ while (-not (Is-ProjectComplete)) {
 }
 
 Write-Log "=== STAGE 1 ENDED: $stage1Reason ==="
-if ((Is-ProjectComplete) -or $DryRun) {
+if ((Is-ProjectComplete) -or $stage1Reason -eq "DryRun") {
   if (Is-ProjectComplete) { Write-Log "=== PROJECT_COMPLETE DURING STAGE 1. STOPPING CLEANLY. ===" }
   exit 0
 }
@@ -347,7 +366,8 @@ while (-not (Is-ProjectComplete)) {
   $turnJson = Join-Path $logsDir "stage2_turn_$gptTurns.jsonl"
   $turnLast = Join-Path $logsDir "stage2_turn_$gptTurns.last.md"
   $turnErr  = Join-Path $logsDir "stage2_turn_$gptTurns.err"
-  $codexArgs = "exec -s workspace-write -c `"approval_policy='never'`" --ephemeral --json -c `"mcp_servers={}`" -c `"plugins={}`" -c `"notify=[]`" --disable plugins --disable apps --disable browser_use --disable computer_use --disable image_generation -m `"$GptModel`" -c `"model_reasoning_effort='$Effort'`" -o `"$turnLast`" -"
+  $skipGitFlag = if (-not $isRealGit) { " --skip-git-repo-check" } else { "" }
+  $codexArgs = "exec -s workspace-write -c `"approval_policy='never'`" --ephemeral --json -c `"mcp_servers={}`" -c `"plugins={}`" -c `"notify=[]`" --disable plugins --disable apps --disable browser_use --disable computer_use --disable image_generation$skipGitFlag -m `"$GptModel`" -c `"model_reasoning_effort='$Effort'`" -o `"$turnLast`" -"
   if ($DryRun) {
     Write-Log "[DRY-RUN] cmd /d /s /c `"`"$codexBin`" $codexArgs < TURN_INPUT.md > turn.jsonl 2> turn.err`""
     $stage2Reason = "DryRun"
